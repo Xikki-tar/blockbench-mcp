@@ -344,6 +344,12 @@ fn audit(
     )
 }
 
+pub(crate) fn audit_bitmap(model: &Value, bitmap: &RgbaImage) -> Result<Value> {
+    let parsed = parse(&mut model.clone())?;
+    let size = [f64::from(bitmap.width()), f64::from(bitmap.height())];
+    audit(&parsed, Some(bitmap), 0.02, 8, size)
+}
+
 struct Tile<'a> {
     cube: usize,
     face: &'a Face,

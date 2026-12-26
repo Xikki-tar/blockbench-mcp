@@ -59,9 +59,9 @@ pub fn catalog() -> Vec<Value> {
         ),
         definition(
             "project_open",
-            "Open a NEW tab. Supply name/format for an empty scene or source/model to import. texture is a PNG path, animations a GeckoLib JSON path. Formats are inferred. Colors use RRGGBB[AA].",
+            "Open a NEW tab. Supply name/format for an empty scene or source/model to import. texture is a PNG path, animations a GeckoLib JSON path. Optional emission is a same-sized additive PNG for render and render_animation (plugin 0.3.0). Formats are inferred. Colors use RRGGBB[AA].",
             json!({
-                "instance":instance,"format":{"type":"string","enum":["java","geckolib","bedrock","free","bbmodel"]},"name":s,"model":obj,"source":source,"texture":s,"animations":s,
+                "instance":instance,"format":{"type":"string","enum":["java","geckolib","bedrock","free","bbmodel"]},"name":s,"model":obj,"source":source,"texture":s,"emission":s,"animations":s,
                 "width":i,"height":i,"background":s
             }),
             &[],
@@ -113,6 +113,21 @@ pub fn catalog() -> Vec<Value> {
             false,
         ),
         definition(
+            "glow_rig",
+            "Add model-space glow and orbiting spark bones to a GeckoLib model. Give geometry source, texture PNG (1 pixel per UV unit), animations JSON, timed animation, bone anchor and radius. Optional mask PNG supplies additive RGB scaled by alpha. Choose a separate rest clip, color and accent RRGGBB, sparks 0..16, gain 0.05..2, edges for rails and joints, pad_y for a fixed rotating light seal. Writes model.geo.json, model.animation.json, base.png, emission.png for additive rendering and texture.png for standalone previews to a fresh folder.",
+            json!({"source":source,"texture":s,"animations":s,"bone":s,"animation":s,"rest":s,"radius":n,"sparks":i,"edges":b,"color":s,"accent":s,"gain":n,"mask":s,"pad_y":n,"out":out}),
+            &[
+                "source",
+                "texture",
+                "animations",
+                "bone",
+                "animation",
+                "radius",
+                "out",
+            ],
+            false,
+        ),
+        definition(
             "tesseract_rig",
             "Build a 4D rotation from a GeckoLib wireframe cube. Provide source or inline model. The selected bone (first by default) must have 12 axis-aligned rails, 8 joints and an optional central gem. Reuses the face UVs. Writes a fresh geometry and tesseract_rotate clip in out. period is a full 360-degree turn in seconds, default 7.68. depth defaults to 3, steps to 96.",
             json!({"model":obj,"source":source,"bone":s,"texture":s,"period":n,"depth":n,"steps":i,"out":out}),
@@ -121,16 +136,16 @@ pub fn catalog() -> Vec<Value> {
         ),
         definition(
             "render",
-            "Render a square PNG in Blockbench. yaw and pitch in degrees, size 64..1536. Set center:[x,y,z] and span in scene units for fixed framing, or zoom 0.1..8 to fit. distance enables perspective. Optional out saves PNG.",
-            json!({"instance":instance,"project":project,"revision":revision,"size":i,"yaw":n,"pitch":n,"zoom":n,"center":{"type":"array","minItems":3,"maxItems":3,"items":n},"span":n,"distance":n,"out":out}),
+            "Render a square PNG in Blockbench. yaw and pitch in degrees, size 64..1536. Set center:[x,y,z] and span in scene units for fixed framing, or zoom 0.1..8 to fit. distance enables perspective. Optional out saves PNG. ambient 0..1 dims base, gain 0..2 scales emission. With emission the default background is 100f18, otherwise transparent.",
+            json!({"instance":instance,"project":project,"revision":revision,"size":i,"yaw":n,"pitch":n,"zoom":n,"center":{"type":"array","minItems":3,"maxItems":3,"items":n},"span":n,"distance":n,"ambient":n,"gain":n,"background":s,"out":out}),
             &["project"],
             false,
         ),
         definition(
             "render_animation",
-            "Render a clip with a fixed camera into a new folder. Requires plugin 0.2.0 and local FFmpeg. Set animation name or UUID, seconds start/duration, fps 1..50, even size 64..1024, format gif/mp4/both, background RRGGBB. Optional center XYZ, span and perspective distance in scene units. At most 480 frames, 110 million pixels. Margin 0 suggests clipping. Restores timeline and editor mode.",
+            "Render a clip with a fixed camera into a new folder. Requires plugin 0.2.0 and local FFmpeg. Set animation name or UUID, seconds start/duration, fps 1..50, even size 64..1024, format gif/mp4/both, background RRGGBB, ambient 0..1 and emission gain 0..2. Optional center XYZ, span and perspective distance in scene units. At most 480 frames, 110 million pixels. Margin 0 suggests clipping. Restores timeline and editor mode.",
             json!({"instance":instance,"project":project,"revision":revision,"animation":s,"overlays":overlays,"start":n,"duration":n,"fps":i,"size":i,"yaw":n,"pitch":n,"zoom":n,
-                "center":{"type":"array","minItems":3,"maxItems":3,"items":n},"span":n,"distance":n,"background":s,"format":{"type":"string","enum":["gif","mp4","both"]},"preview":b,"out":out}),
+                "center":{"type":"array","minItems":3,"maxItems":3,"items":n},"span":n,"distance":n,"ambient":n,"gain":n,"background":s,"format":{"type":"string","enum":["gif","mp4","both"]},"preview":b,"out":out}),
             &["project", "animation", "out"],
             false,
         ),

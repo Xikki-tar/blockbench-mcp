@@ -53,6 +53,7 @@ impl App {
         }
         let converter = self.converter.as_ref().is_some_and(|file| file.is_file());
         let mut offline = vec![
+            "glow_rig",
             "tesseract_rig",
             "uv_check",
             "uv_pack",

@@ -177,6 +177,36 @@ def test_rig(bb):
     print("OK 4D trajectory, edge alignment, loop, combined clips, GIF/MP4 and timeline restoration")
 
 
+def test_glow(bb):
+    report = bb.call("glow_rig", source="rotating/model.geo.json", texture="rotating/texture.png",
+                     animations="rotating/model.animation.json", animation="tesseract_rotate",
+                     bone="outer", radius=6, edges=True, sparks=6, out="lit")
+    assert report["edge_planes"] == 112
+    settings = dict(source="lit/model.geo.json", texture="lit/base.png", animations="lit/model.animation.json")
+    state = bb.open_project(name="lit", emission="lit/emission.png", **settings)
+    assert state["emission"] and state["resolution"] == [128, 128]
+    audit = bb.live("uv_check", limit=1)
+    assert audit["faces"] == report["report"]["faces"] and audit["stretched"] == 0
+    camera = dict(size=192, center=[0, 8, 0], distance=62, span=42, pitch=16, yaw=28,
+                  ambient=0.6, background="12101c")
+    seek = dict(animation="tesseract_rotate", mode="seek", time=0.0)
+    bb.live("playback", **seek)
+    lit = bb.render(**camera)
+    assert "light_data" not in lit and "data" not in lit
+    plain = bb.render(**camera, gain=0)["png_base64"]
+    assert lit["png_base64"] != plain
+    rejected(lambda: bb.render(gain=2.1, **camera), "gain")
+    rejected(lambda: bb.render_animation("tesseract_rotate", "bad_light", ambient=-1, duration=0.16), "ambient")
+    assert not (bb.workspace / "bad_light").exists()
+    assert bb.render(**camera)["png_base64"] == lit["png_base64"]
+    shot = bb.render_animation("tesseract_rotate", "lit_movie", duration=0.16, fps=25, preview=True, **camera)
+    assert shot["capture"]["margin"] > 0 and shot["png_base64"] == lit["png_base64"]
+    bb.open_project(name="plain", **settings)
+    bb.live("playback", **seek)
+    assert bb.render(**camera)["png_base64"] == plain
+    print("OK glow pass, UV layout, preview, timeline restoration and project isolation")
+
+
 def test_java(bb):
     bb.open_project(name="java_test", format="java", width=32, height=32)
     with bb.batch() as add:
@@ -200,6 +230,7 @@ def main():
             test_faces(bb)
             test_export(bb)
             test_rig(bb)
+            test_glow(bb)
             test_java(bb)
 
 

@@ -4,9 +4,9 @@
 
 Build and animate cube models, paint textures and inspect UVs from an MCP client, a Python script or the command line. The Rust server uses stdio for MCP and a local Unix socket for Blockbench Desktop. File tools work with the editor closed.
 
-| Copper Orbit | 4D rotation from the outer frame |
-| :---: | :---: |
-| ![Animated turquoise frame and crystal](copper_orbit.gif) | ![A rotating tesseract with copper joints](tesseract.gif) |
+| Copper Orbit | 4D rotation | Emission and sparks |
+| :---: | :---: | :---: |
+| ![Animated turquoise frame and crystal](copper_orbit.gif) | ![A rotating tesseract with copper joints](tesseract.gif) | ![Glowing crystal and moving sparks](glow.gif) |
 
 ## Run the offline example
 
@@ -29,7 +29,19 @@ Expect 198 faces, 300 checked edges and zero stretched faces. For a second examp
 ./bin/blockbench_mcp --workspace workspace call tesseract_rig '{"source":"copper_orbit/native/model.geo.json","bone":"outer","texture":"copper_orbit/native/texture.png","period":5,"steps":96,"depth":3,"out":"hyper_orbit"}'
 ```
 
-The output directory `workspace/hyper_orbit` contains the geometry, animation and texture. All tool paths are relative to the selected workspace. Use a fresh output name each time. Run `./bin/blockbench_mcp tools` to see all 16 tools and their input schemas.
+The output directory `workspace/hyper_orbit` contains the geometry, animation and texture. All tool paths are relative to the selected workspace. Use a fresh output name each time. Run `./bin/blockbench_mcp tools` to see all 17 tools and their input schemas.
+
+## Add glow to the model
+
+Run this after the previous example. It adds light planes to the moving bones, a pulsing core and orbiting sparks. The original UV coordinates stay in place.
+
+```sh
+./bin/blockbench_mcp --workspace workspace call glow_rig '{"source":"hyper_orbit/model.geo.json","texture":"hyper_orbit/texture.png","animations":"hyper_orbit/model.animation.json","bone":"outer","animation":"tesseract_rotate","radius":6,"sparks":6,"edges":true,"color":"148aff","accent":"56ffe7","gain":0.93,"out":"luminous"}'
+```
+
+Open `luminous/model.geo.json` and `luminous/model.animation.json` with `texture.png` for an approximate single-texture preview. For an additive in-game effect, draw `base.png` with alpha cutout, then draw the same pose with `emission.png`, additive RGB blending, depth testing and depth writes disabled. The game renderer must support that second pass.
+
+For MCP snapshots and movies, use plugin 0.3.0 and pass `texture="luminous/base.png", emission="luminous/emission.png"` to `bb.open_project`. Set `ambient` between 0 and 1 and `gain` between 0 and 2 in `bb.render` or `bb.render_animation`. The extra map stays in memory for the current tab. Keep both PNG files for future sessions.
 
 ## Connect the editor
 

@@ -1,9 +1,10 @@
 (() => {
     const id = "blockbench_mcp"
-    const version = "0.2.1"
+    const version = "0.3.0"
     const instance = window.crypto.getRandomValues(new Uint32Array(1))[0]
     const revisions = new WeakMap()
     const java_links = new WeakMap()
+    const emissions = new WeakMap()
     const dirs = ["north", "south", "east", "west", "up", "down"]
     const changes = ["finished_edit", "undo", "redo"]
     const limit = 32 * 1024 * 1024
@@ -257,6 +258,8 @@
             check(geometry?.length === 1 && Array.isArray(geometry[0].bones), "Expected one GeckoLib geometry")
         }
         const image = p.data ? await bitmap(p.data) : null
+        const glow = p.emission_data ? await bitmap(p.emission_data) : null
+        if (glow) check(image && glow.width === image.width && glow.height === image.height, "Emission and texture sizes differ")
         const title = valid_name(p.name || model?.name || "mcp_model")
         const w = p.width ?? geometry?.[0]?.description?.texture_width ?? model?.texture_size?.[0] ?? image?.width ?? 16
         const h = p.height ?? geometry?.[0]?.description?.texture_height ?? model?.texture_size?.[1] ?? image?.height ?? 16
@@ -293,6 +296,7 @@
             if (p.data) {
                 check(!Texture.all.length, "Project already has textures")
                 attach(image, "texture.png")
+                if (glow) emissions.set(project, glow)
             } else if (kind !== "bbmodel" && !Texture.all.length) {
                 const canvas = document.createElement("canvas")
                 canvas.width = w
@@ -311,7 +315,7 @@
             project.saved = false
             redraw()
             if (Cube.all.length) Preview.selected.controls?.update()
-            return summary()
+            return {...summary(), emission: !!glow}
         } catch (error) {
             if (Project === project) await project.close(true)
             if (previous && ModelProject.all.includes(previous)) previous.select()
@@ -505,6 +509,40 @@
         return result
     }
 
+    function render_emission(view, camera, image) {
+        const renderer = view.renderer
+        const clear = renderer.autoClear
+        const color = renderer.getClearColor(new THREE.Color()).clone()
+        const alpha = renderer.getClearAlpha()
+        const map = new THREE.Texture(image)
+        map.magFilter = map.minFilter = THREE.NearestFilter
+        map.generateMipmaps = false
+        map.needsUpdate = true
+        const material = new THREE.MeshBasicMaterial({
+            map, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false
+        })
+        try {
+            const lights = new THREE.Scene()
+            for (const cube of Cube.all) {
+                if (!cube.visibility || !cube.mesh?.visible) continue
+                const mesh = new THREE.Mesh(cube.mesh.geometry, material)
+                mesh.matrixAutoUpdate = false
+                mesh.matrix.copy(cube.mesh.matrixWorld)
+                lights.add(mesh)
+            }
+            renderer.autoClear = false
+            renderer.setClearColor(0, 1)
+            renderer.clear(true, false, false)
+            renderer.render(lights, camera)
+            return view.canvas.toDataURL("image/png").split(",")[1]
+        } finally {
+            renderer.autoClear = clear
+            renderer.setClearColor(color, alpha)
+            material.dispose()
+            map.dispose()
+        }
+    }
+
     function render(p) {
         guard(p)
         const size = p.size ?? 512
@@ -551,12 +589,14 @@
             camera.zoom = (camera.right - camera.left) / span
         }
         camera.updateProjectionMatrix()
-        let data
+        const result = {project: Project.uuid, size, center:center.toArray(), span}
         Canvas.withoutGizmos(() => {
             view.renderer.render(scene_root(), camera)
-            data = view.canvas.toDataURL("image/png").split(",")[1]
+            result.data = view.canvas.toDataURL("image/png").split(",")[1]
+            const glow = emissions.get(Project)
+            if (glow) result.light_data = render_emission(view, camera, glow)
         })
-        return {project: Project.uuid, size, center:center.toArray(), span, data}
+        return result
     }
 
     function scene_root() {

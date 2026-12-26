@@ -67,9 +67,22 @@ impl App {
                 args["format"] = json!(kind);
             }
         }
+        let lit = args.get("emission").is_some();
+        ensure!(
+            !lit || args.get("texture").is_some(),
+            "Emission requires a base texture"
+        );
         if let Some(path) = args["texture"].as_str() {
             let bitmap = texture::decode(&self.read(path, &["png"])?)?;
             args["data"] = json!(texture::to_b64(&bitmap)?);
+            if let Some(path) = args["emission"].as_str() {
+                let glow = texture::decode(&self.read(path, &["png"])?)?;
+                ensure!(
+                    glow.dimensions() == bitmap.dimensions(),
+                    "Emission and texture sizes differ"
+                );
+                args["emission_data"] = json!(texture::to_b64(&glow)?);
+            }
         }
         if let Some(path) = args["animations"].as_str() {
             let clips = self.read_json(path)?;
@@ -79,7 +92,12 @@ impl App {
             );
             args["clips"] = clips;
         }
-        self.editor("project_open", &args)
+        let opened = self.editor("project_open", &args)?;
+        ensure!(
+            !lit || opened["emission"] == true,
+            "Update the Blockbench plugin to 0.3.0 to render emission"
+        );
+        Ok(opened)
     }
 
     fn export(&self, args: &Value) -> Result<Value> {
@@ -129,21 +147,18 @@ impl App {
             "export" => self.export(&a),
             "uv_check" | "uv_pack" => self.uv_tool(&a, name == "uv_pack"),
             "tesseract_rig" => self.tesseract(&a),
+            "glow_rig" => self.glow_rig(&a),
             "texture" => self.paint_tool(&a),
             "pixel_convert" => self.convert(&a),
             "render_animation" => self.render_animation(&a),
             "render" => {
                 let mut response = self.editor(name, &a)?;
-                let img = texture::from_b64(text(&response, "data")?)?;
+                let (img, _) = crate::sequence::frame(&mut response, &a, false)?;
                 let bytes = texture::encode(&img)?;
                 if let Some(file) = a["out"].as_str() {
                     self.write(file, &["png"], &bytes)?;
                     response["file"] = json!(file);
                 }
-                response
-                    .as_object_mut()
-                    .context("Malformed preview")?
-                    .remove("data");
                 response["png_base64"] = json!(texture::to_b64(&img)?);
                 Ok(response)
             }

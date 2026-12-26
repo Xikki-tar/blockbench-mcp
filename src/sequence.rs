@@ -53,20 +53,67 @@ fn encode_movie(folder: &Path, kind: &str, fps: u64) -> Result<Vec<u8>> {
     Ok(fs::read(folder.join(filename))?)
 }
 
-fn flatten(img: &mut image::RgbaImage, background: texture::Pixel) -> u32 {
+fn flatten(
+    img: &mut image::RgbaImage,
+    background: Option<texture::Pixel>,
+    emission: Option<&image::RgbaImage>,
+    ambient: f64,
+    gain: f64,
+) -> u32 {
     let (w, h) = img.dimensions();
     let mut margin = w.min(h);
     for (x, y, p) in img.enumerate_pixels_mut() {
-        if p.0[3] > 0 {
+        let light = emission.map(|m| m.get_pixel(x, y));
+        if p[3] > 0 || (gain > 0. && light.is_some_and(|l| l[0] | l[1] | l[2] != 0)) {
             margin = margin.min(x.min(y).min(w - 1 - x).min(h - 1 - y));
         }
-        if p.0[3] < 255 {
-            let mut opaque = background;
+        if ambient != 1. {
+            for c in &mut p.0[..3] {
+                *c = (f64::from(*c) * ambient).round() as u8;
+            }
+        }
+        if let Some(mut opaque) = background.filter(|_| p[3] < 255) {
             opaque.blend(p);
             *p = opaque;
         }
+        if let Some(light) = light {
+            for i in 0..3 {
+                p[i] = p[i].saturating_add((f64::from(light[i]) * gain).round() as u8);
+            }
+        }
     }
     margin
+}
+
+pub fn frame(reply: &mut Value, args: &Value, movie: bool) -> Result<(image::RgbaImage, u32)> {
+    let ambient = args["ambient"].as_f64().unwrap_or(1.);
+    let gain = args["gain"].as_f64().unwrap_or(1.);
+    ensure!(
+        (0.0..=1.).contains(&ambient) && (0.0..=2.).contains(&gain),
+        "Use ambient 0..1 and gain 0..2"
+    );
+    let mut img = texture::from_b64(text(reply, "data")?)?;
+    let fields = reply.as_object_mut().context("Malformed preview")?;
+    fields.remove("data");
+    let light = fields
+        .remove("light_data")
+        .map(|v| texture::from_b64(v.as_str().context("Invalid light pass")?))
+        .transpose()?;
+    ensure!(
+        light
+            .as_ref()
+            .is_none_or(|m| m.dimensions() == img.dimensions()),
+        "Unexpected light pass size"
+    );
+    let background = if movie || light.is_some() || args.get("background").is_some() {
+        let p = texture::color(args["background"].as_str().unwrap_or("100f18"))?;
+        ensure!(p[3] == 255, "Use an opaque background");
+        Some(p)
+    } else {
+        None
+    };
+    let margin = flatten(&mut img, background, light.as_ref(), ambient, gain);
+    Ok((img, margin))
 }
 
 impl App {
@@ -91,8 +138,6 @@ impl App {
             (1..=480).contains(&count) && count * size * size <= 110_000_000,
             "Use 1..480 frames and at most 110 million pixels"
         );
-        let background = texture::color(a["background"].as_str().unwrap_or("100f18"))?;
-        ensure!(background.0[3] == 255, "Use an opaque background");
         let mut args = a.clone();
         args["size"] = json!(size);
         args["token"] = session["token"].clone();
@@ -100,19 +145,19 @@ impl App {
         let mut margin = size as u32;
         for i in 0..count {
             args["time"] = json!(start + duration * i as f64 / count as f64);
-            let result = self
+            let mut result = self
                 .editor("capture_frame", &args)
                 .with_context(|| format!("Frame {i}"))?;
             if i == 0 {
                 args["center"] = result["center"].clone();
                 args["span"] = result["span"].clone();
             }
-            let mut img = texture::from_b64(text(&result, "data")?)?;
+            let (img, space) = frame(&mut result, a, true)?;
             ensure!(
                 img.dimensions() == (size as u32, size as u32),
                 "Unexpected frame size"
             );
-            margin = margin.min(flatten(&mut img, background));
+            margin = margin.min(space);
             fs::write(
                 dir.join(format!("frame_{i:04}.png")),
                 texture::encode(&img)?,
