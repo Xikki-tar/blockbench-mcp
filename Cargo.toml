@@ -1,6 +1,6 @@
 [package]
 name = "blockbench_mcp"
-version = "0.3.0"
+version = "0.4.0"
 description = "Local MCP server for Blockbench models, UVs, pixel art and animation"
 readme = "README.md"
 keywords = ["blockbench", "mcp", "minecraft", "pixel-art", "geckolib"]

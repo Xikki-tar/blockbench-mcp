@@ -150,6 +150,7 @@ impl App {
             "glow_rig" => self.glow_rig(&a),
             "texture" => self.paint_tool(&a),
             "pixel_convert" => self.convert(&a),
+            "encode_animation" => self.encode_animation(&a),
             "render_animation" => self.render_animation(&a),
             "render" => {
                 let mut response = self.editor(name, &a)?;

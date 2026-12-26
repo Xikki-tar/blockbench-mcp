@@ -29,7 +29,15 @@ Expect 198 faces, 300 checked edges and zero stretched faces. For a second examp
 ./bin/blockbench_mcp --workspace workspace call tesseract_rig '{"source":"copper_orbit/native/model.geo.json","bone":"outer","texture":"copper_orbit/native/texture.png","period":5,"steps":96,"depth":3,"out":"hyper_orbit"}'
 ```
 
-The output directory `workspace/hyper_orbit` contains the geometry, animation and texture. All tool paths are relative to the selected workspace. Use a fresh output name each time. Run `./bin/blockbench_mcp tools` to see all 17 tools and their input schemas.
+The output directory `workspace/hyper_orbit` contains the geometry, animation and texture. All tool paths are relative to the selected workspace. Use a fresh output name each time. Run `./bin/blockbench_mcp tools` to see all 18 tools and their input schemas.
+
+## Encode game captures
+
+Version 0.4.0 adds offline encoding with FFmpeg. Pass an ordered list of same-sized PNGs in the workspace. The server keeps their aspect ratio. An optional `width` scales them down. Both output dimensions must be even for MP4. GIFs loop indefinitely.
+
+```sh
+./bin/blockbench_mcp --workspace workspace call encode_animation '{"frames":["frames/000.png","frames/001.png"],"fps":25,"format":"both","preview":false,"out":"movie"}'
+```
 
 ## Add glow to the model
 
@@ -41,7 +49,7 @@ Run this after the previous example. It adds light planes to the moving bones, a
 
 Open `luminous/model.geo.json` and `luminous/model.animation.json` with `texture.png` for an approximate single-texture preview. For an additive in-game effect, draw `base.png` with alpha cutout, then draw the same pose with `emission.png`, additive RGB blending, depth testing and depth writes disabled. The game renderer must support that second pass.
 
-For MCP snapshots and movies, use plugin 0.3.0 and pass `texture="luminous/base.png", emission="luminous/emission.png"` to `bb.open_project`. Set `ambient` between 0 and 1 and `gain` between 0 and 2 in `bb.render` or `bb.render_animation`. The extra map stays in memory for the current tab. Keep both PNG files for future sessions.
+For MCP snapshots and movies, use plugin 0.3.0 or later and pass `texture="luminous/base.png", emission="luminous/emission.png"` to `bb.open_project`. Set `ambient` between 0 and 1 and `gain` between 0 and 2 in `bb.render` or `bb.render_animation`. The extra map stays in memory for the current tab. Keep both PNG files for future sessions.
 
 ## Connect the editor
 

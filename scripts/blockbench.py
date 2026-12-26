@@ -46,7 +46,7 @@ class Blockbench:
         try:
             self.request("initialize", {
                 "protocolVersion": "2025-11-25",
-                "clientInfo": {"name": "blockbench_python", "version": "0.3.0"},
+                "clientInfo": {"name": "blockbench_python", "version": "0.4.0"},
                 "capabilities": {}
             })
             self.request("notifications/initialized", {}, notify=True)

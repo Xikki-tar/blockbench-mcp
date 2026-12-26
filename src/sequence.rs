@@ -173,6 +173,68 @@ impl App {
         )
     }
 
+    pub fn encode_animation(&self, a: &Value) -> Result<Value> {
+        let paths = a["frames"].as_array().context("Expected PNG paths")?;
+        let count = paths.len() as u64;
+        let fps = a["fps"].as_u64().unwrap_or(25);
+        ensure!(
+            (1..=480).contains(&count) && (1..=50).contains(&fps),
+            "Use 1..480 frames and fps 1..50"
+        );
+        let backdrop = texture::color(a["background"].as_str().unwrap_or("100f18"))?;
+        ensure!(backdrop[3] == 255, "Use an opaque background");
+        let dir = tempfile::tempdir()?;
+        let mut original = None;
+        let mut size = (0, 0);
+        for (i, path) in paths.iter().enumerate() {
+            let name = path.as_str().context("Expected a relative PNG path")?;
+            let mut img = texture::decode(&self.read(name, &["png"])?)?;
+            let (w, h) = img.dimensions();
+            if let Some(expected) = original {
+                ensure!((w, h) == expected, "Frame {i} has a different size");
+            } else {
+                ensure!(
+                    count * u64::from(w) * u64::from(h) <= 320_000_000,
+                    "Sequence exceeds 320 million pixels"
+                );
+                original = Some((w, h));
+                let width = a["width"].as_u64().unwrap_or(u64::from(w));
+                ensure!(
+                    width > 0 && width <= u64::from(w),
+                    "Width must fit the source"
+                );
+                let width = width as u32;
+                let height = ((h * width + w / 2) / w).max(1);
+                if matches!(a["format"].as_str(), Some("both" | "mp4")) {
+                    ensure!(
+                        width.is_multiple_of(2) && height.is_multiple_of(2),
+                        "MP4 requires even dimensions"
+                    );
+                }
+                size = (width, height);
+            }
+            if img.pixels().any(|p| p[3] != 255) {
+                flatten(&mut img, Some(backdrop), None, 1., 0.);
+            }
+            if size != (w, h) {
+                img = image::imageops::resize(
+                    &img,
+                    size.0,
+                    size.1,
+                    image::imageops::FilterType::CatmullRom,
+                );
+            }
+            fs::write(
+                dir.path().join(format!("frame_{i:04}.png")),
+                texture::encode(&img)?,
+            )?;
+        }
+        let seconds = count as f64 / fps as f64;
+        let report = json!({"frames":count, "fps":fps, "duration":seconds, "output_seconds":seconds,
+            "width":size.0, "height":size.1, "source_size":original});
+        self.publish_movie(a, dir.path(), report)
+    }
+
     pub fn render_animation(&self, a: &Value) -> Result<Value> {
         let dir = tempfile::tempdir()?;
         let capture = self.editor("begin_capture", a)?;
@@ -181,20 +243,26 @@ impl App {
             "end_capture",
             &json!({"instance":a["instance"],"token":capture["token"]}),
         );
-        let mut report = result?;
+        let report = result?;
         release.context("Failed to restore Blockbench after capture")?;
+        self.publish_movie(a, dir.path(), report)
+    }
+
+    fn publish_movie(&self, a: &Value, dir: &Path, mut report: Value) -> Result<Value> {
         let fps = report["fps"].as_u64().context("Missing fps")?;
         let format = a["format"].as_str().unwrap_or("gif");
         let mut files = vec![];
         for kind in ["gif", "mp4"] {
             if format == kind || format == "both" {
-                let movie = encode_movie(dir.path(), kind, fps)?;
+                let movie = encode_movie(dir, kind, fps)?;
                 files.push((format!("animation.{kind}"), movie));
             }
         }
-        let first = fs::read(dir.path().join("frame_0000.png"))?;
+        let first = fs::read(dir.join("frame_0000.png"))?;
         report["settings"] = a.clone();
-        for field in ["project", "instance", "revision", "out", "preview"] {
+        for field in [
+            "project", "instance", "revision", "out", "preview", "frames",
+        ] {
             report["settings"]
                 .as_object_mut()
                 .context("Expected settings")?

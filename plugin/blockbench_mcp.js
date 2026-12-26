@@ -1,6 +1,6 @@
 (() => {
     const id = "blockbench_mcp"
-    const version = "0.3.0"
+    const version = "0.4.0"
     const instance = window.crypto.getRandomValues(new Uint32Array(1))[0]
     const revisions = new WeakMap()
     const java_links = new WeakMap()

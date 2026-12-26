@@ -142,6 +142,13 @@ pub fn catalog() -> Vec<Value> {
             false,
         ),
         definition(
+            "encode_animation",
+            "Encode an ordered array of PNG frames into a looping GIF, MP4, or both with local FFmpeg. No editor required. Keeps rectangular aspect ratios. Supply 1..480 same-size files in the workspace, up to 320 million input pixels, fps 1..50 (default 25). Optional width downscales proportionally. MP4 requires even output dimensions. Background RRGGBB defaults to 100f18. Writes to a new folder.",
+            json!({"frames":{"type":"array","items":source,"minItems":1,"maxItems":480},"fps":i,"width":i,"background":s,"format":{"type":"string","enum":["gif","mp4","both"]},"preview":b,"out":out}),
+            &["frames", "out"],
+            false,
+        ),
+        definition(
             "render_animation",
             "Render a clip with a fixed camera into a new folder. Requires plugin 0.2.0 and local FFmpeg. Set animation name or UUID, seconds start/duration, fps 1..50, even size 64..1024, format gif/mp4/both, background RRGGBB, ambient 0..1 and emission gain 0..2. Optional center XYZ, span and perspective distance in scene units. At most 480 frames, 110 million pixels. Margin 0 suggests clipping. Restores timeline and editor mode.",
             json!({"instance":instance,"project":project,"revision":revision,"animation":s,"overlays":overlays,"start":n,"duration":n,"fps":i,"size":i,"yaw":n,"pitch":n,"zoom":n,

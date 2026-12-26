@@ -60,7 +60,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(answers[6]["result"]["protocolVersion"], "2025-06-18")
         tools = answers[7]["result"]["tools"]
         self.assertEqual(answers[4]["result"]["tools"], tools)
-        self.assertEqual(len({t["name"] for t in tools}), 17)
+        self.assertEqual(len({t["name"] for t in tools}), 18)
         self.assertEqual(answers[8]["error"]["code"], -32602)
         self.assertEqual(answers[9]["result"], {})
 
@@ -182,6 +182,40 @@ class ServerTests(unittest.TestCase):
         minimal = self.bb.call("glow_rig", **{**args, "edges": False, "sparks": 0, "mask": "sample/texture.png",
                                                "out": "minimal"})
         self.assertEqual((minimal["edge_planes"], minimal["added_bones"]), (0, 2))
+
+    def test_sequence(self):
+        red = self.bb.call("texture", width=96, height=72, background="b11224", out="red.png")
+        blue = self.bb.call("texture", width=96, height=72, background="283cea", out="blue.png")
+        self.bb.call("texture", width=96, height=72, background="00000000", out="empty.png")
+        self.bb.call("texture", width=80, height=50, out="small.png")
+        frames = ["blue.png", "red.png", "blue.png", "red.png"]
+        self.assertIn("encode_animation", self.bb.call("status")["offline"])
+        for bad in [{"frames": []}, {"frames": ["red.png", "small.png"]}, {"frames": [None]},
+                    {"frames": ["../red.png"]}, {"width": 0}, {"width": 97}, {"fps": 0}, {"fps": 51},
+                    {"width": 65, "format": "mp4"}, {"background": "123456aa"}]:
+            with self.subTest(bad=bad), self.assertRaises(RuntimeError):
+                self.bb.call("encode_animation", **{"frames": frames, "out": "bad", **bad})
+        self.assertFalse((self.root / "bad").exists())
+        if not shutil.which("ffmpeg"):
+            self.skipTest("FFmpeg is required for movie encoding")
+        full = self.bb.call("encode_animation", frames=frames, fps=25, out="full")
+        self.assertEqual(full["png_base64"], blue["png_base64"])
+        self.assertEqual(full["capture"]["duration"], 0.16)
+        self.assertNotIn("frames", full["capture"]["settings"])
+        movie = (self.root / "full/animation.gif").read_bytes()
+        self.assertTrue(movie.startswith(b"GIF") and b"NETSCAPE2.0" in movie)
+        with self.assertRaises(RuntimeError):
+            self.bb.call("encode_animation", frames=["red.png"], out="full")
+        self.assertEqual(movie, (self.root / "full/animation.gif").read_bytes())
+        reduced = self.bb.call("encode_animation", frames=["empty.png", "blue.png"], width=64,
+                               format="both", out="small", background="b11224", preview=False)
+        self.assertEqual(reduced["capture"]["source_size"], [96, 72])
+        self.assertEqual((reduced["capture"]["width"], reduced["capture"]["height"]), (64, 48))
+        self.assertNotIn("png_base64", reduced)
+        first = self.bb.call("texture", source="small/preview.png")["png_base64"]
+        self.assertEqual(first, self.bb.call("texture", width=64, height=48, background="b11224")["png_base64"])
+        self.assertEqual((self.root / "small/animation.mp4").read_bytes()[4:8], b"ftyp")
+        self.assertEqual(red["png_base64"], self.bb.call("texture", source="red.png")["png_base64"])
 
     def test_layers(self):
         self.bb.call("texture", width=2, height=2, background="ef1041", out="base.png")
