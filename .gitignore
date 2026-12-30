@@ -17,6 +17,7 @@
 !/workspace/copper_orbit/project/model.bbmodel
 !/workspace/copper_orbit/project/texture.png
 
+DOCS.md
 .env
 .env.*
 *.sock

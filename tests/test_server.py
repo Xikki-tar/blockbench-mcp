@@ -1,15 +1,16 @@
 import base64
 import json
+import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from blockbench import Blockbench, binary_path
+from scripts.blockbench import Blockbench, binary_path
+from tests.server_case import ServerCase
 
 
 def geometry(cubes):
@@ -28,14 +29,17 @@ def exchange(root, requests):
     return [json.loads(line) for line in result.stdout.splitlines()]
 
 
-class ServerTests(unittest.TestCase):
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
-        self.bb = Blockbench(self.root, self.root / "missing.sock")
-        self.bb.__enter__()
-        self.addCleanup(self.bb.close)
+class ServerTests(ServerCase):
+    def test_closed_output(self):
+        reader, writer = os.pipe()
+        os.close(reader)
+        with os.fdopen(writer, "wb") as stream:
+            for args in (["tools"], ["--version"], ["--help"], ["call", "status", "{}"]):
+                with self.subTest(args=args):
+                    result = subprocess.run([binary_path(), "--workspace", self.root, "--socket",
+                                             self.root / "missing.sock", *args],
+                                            stdout=stream, stderr=subprocess.PIPE, timeout=10)
+                    self.assertEqual((result.returncode, result.stderr), (0, b""))
 
     def test_protocol(self):
         packet = {"jsonrpc": "2.0", "id": "test", "method": "tools/list"}
@@ -60,9 +64,71 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(answers[6]["result"]["protocolVersion"], "2025-06-18")
         tools = answers[7]["result"]["tools"]
         self.assertEqual(answers[4]["result"]["tools"], tools)
-        self.assertEqual(len({t["name"] for t in tools}), 18)
+        self.assertEqual(len({t["name"] for t in tools}), 39)
+        removed = {"tesseract_rig", "glow_rig", "geodesic_shell"}
+        self.assertTrue(removed.isdisjoint(t["name"] for t in tools))
+        self.assertTrue(removed.isdisjoint(self.bb.call("status")["offline"]))
+        for name in removed:
+            with self.assertRaisesRegex(RuntimeError, "Unknown tool"):
+                self.bb.call(name)
+        catalog = {tool["name"]: tool for tool in tools}
+        for name in ("uv_pick", "texture_audit", "model_diff", "collision_check", "collision_shape", "motion_check", "mesh_check"):
+            self.assertTrue(catalog[name]["annotations"]["readOnlyHint"])
+        for name in ("model_snapshot", "render_offline", "mesh_build", "mesh_export", "mesh_render"):
+            self.assertFalse(catalog[name]["annotations"]["readOnlyHint"])
+        self.assertEqual(catalog["uv_pick"]["inputSchema"]["required"], ["source", "x", "y"])
+        self.assertEqual(catalog["render_offline"]["inputSchema"]["properties"]["times"]["maxItems"], 1920)
+        self.assertEqual(catalog["uv_preview"]["inputSchema"]["required"], ["source", "texture", "bone"])
+        self.assertTrue(catalog["animation_check"]["annotations"]["readOnlyHint"])
+        self.assertFalse(catalog["animation_reduce"]["annotations"]["readOnlyHint"])
+        self.assertFalse(catalog["animation_sync"]["annotations"]["readOnlyHint"])
+        self.assertTrue(catalog["model_check"]["annotations"]["readOnlyHint"])
+        self.assertTrue(catalog["pose_probe"]["annotations"]["readOnlyHint"])
+        self.assertFalse(catalog["render_frames"]["annotations"]["readOnlyHint"])
+        self.assertFalse(catalog["project_copy"]["annotations"]["readOnlyHint"])
+        self.assertEqual(catalog["encode_animation"]["inputSchema"]["properties"]["frames"]["maxItems"], 1920)
+        for field in ("times", "camera_path"):
+            self.assertEqual(catalog["render_frames"]["inputSchema"]["properties"][field]["maxItems"], 1920)
+        self.assertTrue(catalog["plugin_list"]["annotations"]["readOnlyHint"])
+        self.assertTrue(catalog["plugin_info"]["annotations"]["openWorldHint"])
+        self.assertFalse(catalog["plugin_download"]["annotations"]["destructiveHint"])
         self.assertEqual(answers[8]["error"]["code"], -32602)
         self.assertEqual(answers[9]["result"], {})
+
+    def test_probe_validation(self):
+        opts = dict(project="probe", revision=2, animation="rotate", times=[0, 1],
+                    points=[dict(target="joint"), dict(position=[0, 8, 0])])
+        for update, failure in [
+            (dict(times=[-0.1]), "times in seconds"),
+            (dict(times=[1000.001]), "editor timeline"),
+            (dict(times=[]), "point samples"),
+            (dict(points=[dict(target="joint", offset=[0, 0, 1])]), "offsets"),
+            (dict(points=[dict(position=[0, 8, 0])]), "must have a target"),
+            (dict(points=[dict(target="joint", position=[0, 8, 0])]), "only accept"),
+            (dict(points=[dict(target="joint", offset=[1])]), "offset XYZ"),
+            (dict(pairs=[dict(a=0, b=2)]), "Point index"),
+            (dict(pairs=[dict(a=0, b=1, tolerance=-1)]), "nonnegative"),
+            (dict(pairs=[dict(a=0, b=1, gap=4)]), "Unknown pair"),
+            (dict(samples=False), "Supply pairs"),
+            (dict(overlays=[1]), "named overlays"),
+            (dict(overlays=["pulse"]*9), "named overlays"),
+            (dict(times=[0]*960, points=[dict(target="joint")]*128), "point samples"),
+        ]:
+            with self.subTest(failure=failure), self.assertRaisesRegex(RuntimeError, failure):
+                self.bb.call("pose_probe", **{**opts, **update})
+        with self.assertRaisesRegex(RuntimeError, "editor timeline"):
+            self.bb.call("playback", project="probe", mode="seek", time=1200)
+
+    def test_compact_json(self):
+        nested = [0] * 240000
+        for _ in range(75):
+            nested = [nested]
+        model = dict(elements=[], payload=nested)
+        self.bb.call("model_save", out="deep.json", model=model)
+        data = (self.root / "deep.json").read_bytes()
+        self.assertLess(len(data), 500000)
+        self.assertTrue(data.endswith(b"\n"))
+        self.assertEqual(json.loads(data), model)
 
     def test_store(self):
         model = {"elements": []}
@@ -80,108 +146,40 @@ class ServerTests(unittest.TestCase):
         self.assertFalse((self.root / "test/b.json").exists())
         self.assertFalse(self.bb.call("status")["connected"])
 
-    def test_tesseract(self):
-        sample = Path(__file__).resolve().parents[1] / "workspace/copper_orbit/native/model.geo.json"
-        source = json.loads(sample.read_text())
-        parts = source["minecraft:geometry"][0]["bones"][0]["cubes"]
-        parts[0]["rotation"] = [0.0, 0.0, 0.0]
-        result = self.bb.call("tesseract_rig", model=source, bone="outer", out="rig", period=12)
-        self.assertEqual(result["report"]["stretched"], 0)
-        self.assertEqual(result["report"]["out_of_bounds"], 0)
-        model = self.bb.call("model_read", source="rig/model.geo.json")["model"]
-        bones = model["minecraft:geometry"][0]["bones"]
-        self.assertEqual(len(bones), 26)
-        self.assertEqual(sum(len(b.get("cubes", [])) for b in bones), 48)
-        data = self.bb.call("model_read", source="rig/model.animation.json")["model"]
-        clip = data["animations"]["tesseract_rotate"]
-        self.assertTrue(clip["loop"])
-        self.assertEqual(clip["animation_length"], 12)
-        turn = clip["bones"]["hyper_turn"]["rotation"]
-        self.assertEqual([k["vector"][0] for k in turn.values()], [0, 90, 180, 270, 360])
-        for name, channels in clip["bones"].items():
-            for kind, keys in channels.items():
-                times = list(map(float, keys))
-                self.assertEqual(times, sorted(times))
-                self.assertEqual((times[0], times[-1]), (0, 12))
-                values = [k["vector"] for k in keys.values()]
-                if kind == "rotation":
-                    axis = 0 if name == "hyper_turn" else 2
-                    self.assertAlmostEqual(values[-1][axis] - values[0][axis], 360)
-                    self.assertLess(max(abs(a[axis] - b[axis]) for a, b in zip(values, values[1:])), 180)
-                else:
-                    self.assertEqual(values[0], values[-1])
-                    if kind == "scale":
-                        self.assertTrue(all(x == y == z and x > 0 for x, y, z in values))
-        for bad in [{"steps": 37}, {"period": 0.01}, {"depth": 1.5}, {"bone": "absent"},
-                    {"source": "other.json"}, {"out": "rig"}]:
+    def test_java_parent(self):
+        base = "src/main/resources/assets"
+        root = f"{base}/base/models/block/frame.json"
+        child = f"{base}/test/models/block/blue.json"
+        item = f"{base}/test/models/item/blue.json"
+        frame = {"textures": {"0": "base:block/a", "particle": "#0"},
+                 "display": {"ground": {"scale": [1, 1, 1]}},
+                 "elements": [{"from": [0, 0, 0], "to": [16, 16, 16],
+                               "faces": {"north": {"texture": "#0", "uv": [0, 0, 16, 16]}}}]}
+        blue = {"parent": "base:block/frame", "textures": {"0": "test:block/b"}}
+        icon = {"parent": "test:block/blue", "display": {"gui": {"scale": [0.5, 0.5, 0.5]}}}
+        for path, model in [(root, frame), (child, blue), (item, icon)]:
+            self.assertEqual(self.bb.call("model_save", model=model, out=path)["format"], "java")
+        resolved = self.bb.call("model_read", source=item, resolve_parent=True)["model"]
+        self.assertEqual(resolved["elements"], frame["elements"])
+        self.assertEqual(resolved["textures"], {"0": "test:block/b", "particle": "#0"})
+        self.assertEqual(resolved["display"], {**frame["display"], **icon["display"]})
+        self.assertNotIn("parent", resolved)
+        self.assertEqual(self.bb.call("uv_check", source=item), self.bb.call("uv_check", source=root))
+        self.assertEqual(self.bb.call("model_read", source=child)["model"], blue)
+        self.assertEqual(self.bb.call("model_read", source=item)["model"], icon)
+        for bad in ("../base:block/frame", "test:../foo", "test:/tmp/mesh", "test:x:y", "a//b"):
             with self.subTest(bad=bad), self.assertRaises(RuntimeError):
-                self.bb.call("tesseract_rig", model=source, **{"out": "bad", **bad})
-        parts[0]["rotation"][1] = 45
-        with self.assertRaises(RuntimeError):
-            self.bb.call("tesseract_rig", model=source, out="bad")
-        parts.pop(0)
-        with self.assertRaises(RuntimeError):
-            self.bb.call("tesseract_rig", model=source, out="bad")
-        self.assertFalse((self.root / "bad").exists())
-
-    def test_glow(self):
-        sample = Path(__file__).resolve().parents[1] / "workspace/copper_orbit/native"
-        shutil.copytree(sample, self.root / "sample")
-        base = self.bb.call("tesseract_rig", source="sample/model.geo.json", bone="outer",
-                            texture="sample/texture.png", out="rig", period=12)
-        clips = self.bb.call("model_read", source="rig/model.animation.json")["model"]
-        clips["animations"]["rest"] = {"animation_length": 0.05, "bones": {}}
-        self.bb.call("model_save", model=clips, out="clips.json")
-        args = dict(source="rig/model.geo.json", animations="clips.json", animation="tesseract_rotate",
-                    rest="rest", bone="outer", texture="rig/texture.png", radius=base["radius"],
-                    pad_y=0.1, edges=True, sparks=6, out="luminous")
-        info = self.bb.call("glow_rig", **args)
-        self.assertIn("glow_rig", self.bb.call("status")["offline"])
-        self.assertEqual((info["edge_planes"], info["added_bones"], info["period"]), (112, 17, 12))
-        for atlas in ("base", "emission", "texture"):
-            result = self.bb.call("uv_check", source="luminous/model.geo.json", texture=f"luminous/{atlas}.png")
-            self.assertEqual(result["texture_size"], [128, 128])
-            self.assertGreater(result["checked_edges"], 0)
-            self.assertFalse(any(result[k] for k in ("out_of_bounds", "stretched", "degenerate")))
-            if atlas != "texture":
-                self.assertEqual(result, info["report" if atlas == "base" else "emission_report"])
-        original = self.bb.call("model_read", source=args["source"])["model"]["minecraft:geometry"][0]
-        lit = self.bb.call("model_read", source="luminous/model.geo.json")["model"]["minecraft:geometry"][0]
-        bones = {b["name"]: b for b in lit["bones"]}
-        for b in original["bones"]:
-            cubes = b.get("cubes", [])
-            self.assertEqual(cubes, bones[b["name"]].get("cubes", [])[:len(cubes)])
-        self.assertEqual(bones["glow_heart"]["parent"], "outer")
-        self.assertNotIn("parent", bones["glow_pad"])
-        motion = self.bb.call("model_read", source="luminous/model.animation.json")["model"]["animations"]
-        idle = motion["rest"]["bones"]
-        self.assertEqual(len(idle), 17)
-        self.assertEqual(idle["glow_outer_0_0"]["scale"]["0.0"]["vector"], [0.001] * 3)
-        for name, channels in motion["tesseract_rotate"]["bones"].items():
-            if name not in idle:
-                self.assertEqual(channels, clips["animations"]["tesseract_rotate"]["bones"][name])
-                continue
-            for kind, keys in channels.items():
-                times = list(map(float, keys))
-                self.assertEqual((times[0], times[-1]), (0, 12))
-                self.assertEqual(times, sorted(times))
-                values = [k["vector"] for k in keys.values()]
-                for a, b in zip(values[0], values[-1]):
-                    self.assertAlmostEqual((a - b) % 360 if kind == "rotation" else a - b, 0)
-        self.bb.call("texture", width=16, height=16, out="small.png", preview=False)
-        for bad in [{"radius": 0}, {"sparks": 17}, {"bone": "absent"}, {"rest": "tesseract_rotate"},
-                    {"mask": "small.png"}, {"source": "luminous/model.geo.json", "texture": "luminous/base.png"},
-                    {"gain": 4}, {"color": "aabbcc00"}, {"out": "luminous"}]:
-            with self.subTest(bad=bad), self.assertRaises(RuntimeError):
-                self.bb.call("glow_rig", **{**args, "out": "bad", **bad})
-        self.assertFalse((self.root / "bad").exists())
-        with self.assertRaisesRegex(RuntimeError, "sizes differ"):
-            self.bb.open_project(texture="rig/texture.png", emission="small.png")
-        with self.assertRaisesRegex(RuntimeError, "base texture"):
-            self.bb.open_project(emission="small.png")
-        minimal = self.bb.call("glow_rig", **{**args, "edges": False, "sparks": 0, "mask": "sample/texture.png",
-                                               "out": "minimal"})
-        self.assertEqual((minimal["edge_planes"], minimal["added_bones"]), (0, 2))
+                self.bb.call("model_save", out="bad.json", model={"parent": bad})
+        self.assertFalse((self.root / "bad.json").exists())
+        for link in ("a", "b"):
+            other = "b" if link == "a" else "a"
+            self.bb.call("model_save", out=f"{base}/test/models/{link}.json", model={"parent": f"test:{other}"})
+        with self.assertRaisesRegex(RuntimeError, "Cyclic"):
+            self.bb.call("model_read", source=f"{base}/test/models/a.json", resolve_parent=True)
+        missing = f"{base}/test/models/missing.json"
+        self.bb.call("model_save", out=missing, model={"parent": "block/absent"})
+        with self.assertRaisesRegex(RuntimeError, "minecraft/models/block/absent"):
+            self.bb.call("uv_check", source=missing)
 
     def test_sequence(self):
         red = self.bb.call("texture", width=96, height=72, background="b11224", out="red.png")
@@ -328,12 +326,16 @@ class ServerTests(unittest.TestCase):
             self.assertGreater(matched["edge_pixels_changed"], 0)
 
     def test_converter(self):
+        status = self.bb.call("status")
+        self.assertEqual(status["converter_source"], "external" if self.bb.converter else "bundled")
+        self.assertTrue(status["converter"])
+        self.assertIn("pixel_convert", status["offline"])
+        if subprocess.run(["python3", "-I", "-B", "-c", "from PIL.Image import Resampling"],
+                          capture_output=True, timeout=10).returncode:
+            self.skipTest("pixel_convert requires Pillow with Image.Resampling in python3 -I")
+        (self.root / "pixel_art_converter_v4.py").write_bytes(b"")
         self.bb.call("texture", width=32, height=16, background="01020380", out="source.png",
                      operations=[{"op": "rect", "x": 16, "y": 0, "width": 16, "height": 16, "color": "a80000"}])
-        if not self.bb.call("status")["converter"]:
-            with self.assertRaisesRegex(RuntimeError, "converter"):
-                self.bb.call("pixel_convert", source="source.png", sizes=[16], out="variants")
-            return
         report = self.bb.call("pixel_convert", source="source.png", sizes=[16, 8], out="variants",
                               filter="nearest", colors=8, preserve_alpha=True)
         self.assertEqual([r["size"] for r in report["report"]["results"]], [[16, 8], [8, 4]])
@@ -347,6 +349,22 @@ class ServerTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.bb.call("pixel_convert", source="source.png", sizes=[16], out="unsafe", script="x.py")
         self.assertFalse((self.root / "unsafe").exists())
+
+    def test_converter_override(self):
+        override = self.root / "custom.py"
+        shutil.copyfile(Path(__file__).resolve().parents[1] / "scripts/pixel_art_converter_v4.py", override)
+        with Blockbench(self.root, self.root / "missing.sock", converter=override) as bb:
+            status = bb.call("status")
+            self.assertEqual(status["converter_source"], "external")
+            self.assertTrue(status["converter"])
+            bb.call("texture", width=8, height=4, background="102030", out="input.png")
+            override.unlink()
+            status = bb.call("status")
+            self.assertFalse(status["converter"])
+            self.assertNotIn("pixel_convert", status["offline"])
+            with self.assertRaisesRegex(RuntimeError, "Configured converter not found"):
+                bb.call("pixel_convert", source="input.png", sizes=[4], out="missing")
+            self.assertFalse((self.root / "missing").exists())
 
     def test_invalid(self):
         bad = [

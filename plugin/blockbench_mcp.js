@@ -1,10 +1,11 @@
 (() => {
     const id = "blockbench_mcp"
-    const version = "0.4.0"
+    const version = "0.12.0"
     const instance = window.crypto.getRandomValues(new Uint32Array(1))[0]
     const revisions = new WeakMap()
     const java_links = new WeakMap()
     const emissions = new WeakMap()
+    const source_files = new WeakMap()
     const dirs = ["north", "south", "east", "west", "up", "down"]
     const changes = ["finished_edit", "undo", "redo"]
     const limit = 32 * 1024 * 1024
@@ -41,6 +42,12 @@
             ...info, project: Project.uuid, revision: revisions.get(Project) || 0, name: Project.name,
             format: Format.id, resolution: [Project.texture_width, Project.texture_height],
             cubes: Cube.all.length, groups: Group.all.length,
+            mode: Modes.selected?.id ?? null,
+            timeline: Modes.animate ? {
+                animation: Animation.selected?.uuid ?? null, time: Timeline.time, playing: !!Timeline.playing,
+                active: Animation.all.filter(clip => clip.playing).map(clip => clip.uuid),
+                animator: Timeline.selected_animator?.uuid ?? null, selected_keys: Timeline.selected.length
+            } : null,
             textures: Texture.all.map(t => ({id: t.uuid, name: t.name, width: t.width, height: t.height})),
             animations: Animation.all.map(a => ({id: a.uuid, name: a.name, length: a.length})),
             selected: [...Group.all, ...Cube.all].filter(e => e.selected).map(e => e.uuid)
@@ -247,6 +254,18 @@
     }
 
     async function open_tab(p) {
+        if (p.auto_open) {
+            check(!capture && !Dialog.open && (!Project || !Undo.current_save), "Finish the current edit, dialog or capture first")
+            if (p.file_id) {
+                const existing = ModelProject.all.find(tab =>
+                    source_files.get(tab) === p.file_id || tab.save_path === p.file_id || tab.export_path === p.file_id)
+                if (existing) {
+                    if (Project !== existing) existing.select()
+                    check(Project === existing, "Could not select the existing project")
+                    return {...summary(), emission: emissions.has(existing), reused: true}
+                }
+            }
+        }
         const model = p.model
         if (model) safe_model(model)
         const kind = p.format || "geckolib"
@@ -265,6 +284,7 @@
         const h = p.height ?? geometry?.[0]?.description?.texture_height ?? model?.texture_size?.[1] ?? image?.height ?? 16
         check([w,h].every(n => Number.isInteger(n) && n > 0 && n <= 2048), "Invalid resolution")
         check(!Project || !Undo.current_save, "Finish the current edit first")
+        if (p.auto_open) check(!capture && !Dialog.open, "Finish the current dialog or capture first")
         const previous = Project
         check(setupProject(Formats[key]), "Cannot create project")
         const project = Project
@@ -312,10 +332,12 @@
                 safe_model(p.clips)
                 load_clips(p.clips)
             }
+            if (p.file_id) source_files.set(project, p.file_id)
+            if (p.auto_open && p.name) project.name = title
             project.saved = false
             redraw()
             if (Cube.all.length) Preview.selected.controls?.update()
-            return {...summary(), emission: !!glow}
+            return {...summary(), emission: !!glow, ...(p.auto_open ? {reused: false} : {})}
         } catch (error) {
             if (Project === project) await project.close(true)
             if (previous && ModelProject.all.includes(previous)) previous.select()
@@ -463,7 +485,7 @@
         const clip = p.animation ? find_one(Animation.all, p.animation) : Animation.selected || Animation.all[0]
         check(clip, "Animation not found")
         const clips = p.animation || p.overlays ? clip_set(clip, p.overlays) : null
-        if (p.time != null) check(p.time >= 0 && p.time <= clip.length, "Time outside clip")
+        if (p.time != null) check(p.time >= 0 && p.time <= clip.length && p.time <= 1000, "Time outside clip or timeline")
         Modes.options.animate.select()
         clip.select()
         if (clips) for (const other of Animation.all) other.playing = clips.has(other)
@@ -521,6 +543,11 @@
         const material = new THREE.MeshBasicMaterial({
             map, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false
         })
+        const base = Texture.all.length === 1 && Texture.all[0].canvas
+        const mask = base && new THREE.CanvasTexture(base)
+        const depth = mask && new THREE.MeshBasicMaterial({
+            map: mask, alphaTest: 0.999, colorWrite: false, side: THREE.DoubleSide
+        })
         try {
             const lights = new THREE.Scene()
             for (const cube of Cube.all) {
@@ -532,12 +559,23 @@
             }
             renderer.autoClear = false
             renderer.setClearColor(0, 1)
-            renderer.clear(true, false, false)
+            renderer.clear(true, !!depth, false)
+            if (depth) {
+                mask.magFilter = mask.minFilter = THREE.NearestFilter
+                mask.generateMipmaps = false
+                lights.overrideMaterial = depth
+                renderer.render(lights, camera)
+                lights.overrideMaterial = null
+            }
             renderer.render(lights, camera)
             return view.canvas.toDataURL("image/png").split(",")[1]
         } finally {
             renderer.autoClear = clear
             renderer.setClearColor(color, alpha)
+            if (depth) {
+                depth.dispose()
+                mask.dispose()
+            }
             material.dispose()
             map.dispose()
         }
@@ -585,6 +623,9 @@
         camera.lookAt(center)
         if (distance != null) {
             camera.fov = 2 * Math.atan(span / (2 * reach)) * 180 / Math.PI
+            const eye = camera.position.dot(angle)
+            camera.near = Math.max(0.001, Math.min(reach * 0.25, (eye - box.max.z) * 0.5))
+            camera.far = Math.max(reach, eye - box.min.z) * 1.1 + 1
         } else {
             camera.zoom = (camera.right - camera.left) / span
         }
@@ -607,6 +648,49 @@
 
     let capture
 
+    function same_selection(current, previous) {
+        return current.length === previous.length && previous.every((item, index) => current[index] === item)
+    }
+
+    function restore_selection(state) {
+        if (!same_selection(Outliner.selected, state.elements) || !same_selection(Group.multi_selected, state.groups)) {
+            unselectAllElements()
+            for (const group of state.groups) {
+                if (!Group.all.includes(group)) continue
+                Group.multi_selected.safePush(group)
+                group.selected = true
+            }
+            for (const element of state.elements) {
+                if (!Outliner.elements.includes(element)) continue
+                Outliner.selected.safePush(element)
+                element.selected = true
+            }
+        }
+        if (Project.mesh_selection) Object.assign(Project.mesh_selection, state.mesh_selection)
+        if (Project.spline_selection) Object.assign(Project.spline_selection, state.spline_selection)
+        updateSelection()
+        if (!state.clip || Animation.selected !== state.clip) return
+        const available = new Set(Object.values(state.clip.animators))
+        if (!same_selection(Timeline.animators, state.tracks)) {
+            Timeline.animators.splice(0)
+            for (const track of state.tracks) if (available.has(track)) Timeline.animators.push(track)
+        }
+        if (Timeline.selected_animator) Timeline.selected_animator.selected = false
+        Timeline.selected_animator = available.has(state.animator) ? state.animator : null
+        if (Timeline.selected_animator) Timeline.selected_animator.selected = true
+        if (!same_selection(Timeline.selected, state.keys) || state.keys.some(key => !key.selected)) {
+            for (const key of Timeline.selected) key.selected = false
+            Timeline.selected.splice(0)
+            const keys = new Set(Timeline.keyframes)
+            for (const key of state.keys) {
+                if (!keys.has(key)) continue
+                Timeline.selected.push(key)
+                key.selected = true
+            }
+            updateKeyframeSelection()
+        }
+    }
+
     function restore_capture() {
         const state = capture
         if (!state) return
@@ -618,24 +702,11 @@
         for (const [clip, playing] of state.active) if (Animation.all.includes(clip)) clip.playing = playing
         Timeline.setTime(state.time)
         if (Modes.selected !== state.mode) state.mode.select()
+        restore_selection(state)
         if (Modes.animate) {
             Animator.preview()
             if (state.playing) Timeline.start()
         }
-        unselectAllElements()
-        for (const group of state.groups) {
-            if (Group.all.includes(group)) {
-                Group.multi_selected.safePush(group)
-                group.selected = true
-            }
-        }
-        for (const element of state.elements) {
-            if (Outliner.elements.includes(element)) {
-                Outliner.selected.safePush(element)
-                element.selected = true
-            }
-        }
-        updateSelection()
     }
 
     function begin_capture(p) {
@@ -645,18 +716,29 @@
         const clip = find_one(Animation.all, p.animation)
         check(clip.length > 0, "Empty animation")
         const clips = clip_set(clip, p.overlays)
+        let probe
+        if (p.probe !== undefined) {
+            check(Array.isArray(p.probe) && p.probe.length && p.probe.length <= 256, "Expected 1..256 probe targets")
+            const nodes = [...Group.all, ...Cube.all]
+            probe = p.probe.map(key => find_one(nodes, key))
+            check(probe.every(node => node.mesh), "Probe target has no world transform")
+        }
         capture = {
             project:Project, token:window.crypto.randomUUID(), mode:Modes.selected, clip:Animation.selected,
             time:Timeline.time, playing:Timeline.playing, active:Animation.all.map(c => [c,c.playing]),
-            elements:[...Outliner.selected], groups:[...Group.multi_selected], target:clip, clips
+            tracks:[...Timeline.animators], animator:Timeline.selected_animator, keys:[...Timeline.selected],
+            mesh_selection:JSON.parse(JSON.stringify(Project.mesh_selection || {})),
+            spline_selection:JSON.parse(JSON.stringify(Project.spline_selection || {})),
+            elements:[...Outliner.selected], groups:[...Group.multi_selected], target:clip, clips, probe
         }
         try {
-            Modes.options.animate.select()
+            if (!Modes.animate) Modes.options.animate.select()
             Timeline.pause()
             clip.select()
             for (const other of Animation.all) other.playing = clips.has(other)
             capture.timer = setTimeout(restore_capture, 30000)
-            return {token:capture.token, length:clip.length, revision:revisions.get(Project) || 0}
+            return {token:capture.token, length:clip.length, revision:revisions.get(Project) || 0,
+                probe:probe?.map(node => ({id:node.uuid, name:node.name, type:node.type}))}
         } catch (error) {
             restore_capture()
             throw error
@@ -672,8 +754,24 @@
         clearTimeout(capture.timer)
         capture.timer = setTimeout(restore_capture, 30000)
         Timeline.setTime(p.time)
+        check(Math.abs(Timeline.time - p.time) < 1e-6, "Time outside editor timeline")
         Animator.preview()
+        if (capture.probe) {
+            return {poses:capture.probe.map(node => node instanceof Cube
+                ? pose(node)
+                : {center:node.mesh.getWorldPosition(new THREE.Vector3()).toArray()})}
+        }
         return render(p)
+    }
+
+    function installed_plugins() {
+        const plugins = Plugins.all.filter(item => item.installed).map(item => ({
+            id: item.id, title: item.title || item.id, version: item.version || null,
+            author: item.author || "", description: item.description || "", tags: item.tags || [],
+            source: item.source, enabled: !item.disabled, variant: item.variant || "both",
+            min_version: item.min_version || null, max_version: item.max_version || null
+        }))
+        return {instance, blockbench: Blockbench.version, plugins}
     }
 
     async function dispatch(request) {
@@ -681,6 +779,7 @@
         const p = request.params
         switch (request.action) {
             case "status": return summary()
+            case "plugin_list": return installed_plugins()
             case "project_open": return open_tab(p)
             case "scene": return scene(p)
             case "edit": return edit(p)

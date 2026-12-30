@@ -19,11 +19,14 @@ def binary_path():
 
 
 class Blockbench:
-    def __init__(self, workspace=None, socket=None, instance=None, converter=None):
+    def __init__(self, workspace=None, socket=None, instance=None, converter=None, auto_open=False):
         root = workspace or os.getenv("BB_WORKSPACE") or ROOT / "workspace"
         self.workspace = Path(root).resolve(strict=True)
         self.socket = socket or os.getenv("BB_SOCKET")
         self.converter = converter or os.getenv("BB_CONVERTER")
+        if not isinstance(auto_open, bool):
+            raise TypeError("auto_open must be a boolean")
+        self.auto_open = auto_open
         self.instance = instance
         self.project = None
         self.revision = None
@@ -34,6 +37,8 @@ class Blockbench:
         if self.process is not None:
             raise RuntimeError("Client already running")
         command = [binary_path(), "--workspace", self.workspace]
+        if self.auto_open:
+            command.append("--auto-open")
         if self.converter:
             command.extend(["--converter", Path(self.converter).resolve()])
         if self.socket:
@@ -46,7 +51,7 @@ class Blockbench:
         try:
             self.request("initialize", {
                 "protocolVersion": "2025-11-25",
-                "clientInfo": {"name": "blockbench_python", "version": "0.4.0"},
+                "clientInfo": {"name": "blockbench_python", "version": "0.21.1"},
                 "capabilities": {}
             })
             self.request("notifications/initialized", {}, notify=True)
@@ -96,11 +101,22 @@ class Blockbench:
         return reply["result"]
 
     def call(self, tool, **params):
+        if self.instance is not None and tool in (
+            "model_read", "model_save", "mesh_build", "project_copy", "uv_pack", "export",
+            "plugin_list", "plugin_info", "plugin_download"
+        ):
+            params.setdefault("instance", self.instance)
         result = self.request("tools/call", {"name": tool, "arguments": params})
         text = result["content"][0]["text"]
         if result.get("isError"):
             raise RuntimeError(text)
         value = json.loads(text)
+        opening = value.get("auto_open")
+        if isinstance(opening, dict):
+            if opening["status"] in ("opened", "reused"):
+                self.bind(value["editor"])
+            elif opening["status"] in ("failed", "launched"):
+                self.project = self.revision = None
         for part in result["content"][1:]:
             if part["type"] == "image" and part["mimeType"] == "image/png":
                 value["png_base64"] = part["data"]
@@ -158,5 +174,5 @@ class Blockbench:
         params.setdefault("preview", False)
         return self.live("render_animation", animation=animation, out=out, **params)
 
-    def export(self, out, file_format="native"):
-        return self.live("export", out=out, format=file_format)
+    def export(self, out, file_format="native", *, auto_open=False):
+        return self.live("export", out=out, format=file_format, auto_open=auto_open)

@@ -1,6 +1,6 @@
 [package]
 name = "blockbench_mcp"
-version = "0.4.0"
+version = "0.21.1"
 description = "Local MCP server for Blockbench models, UVs, pixel art and animation"
 readme = "README.md"
 keywords = ["blockbench", "mcp", "minecraft", "pixel-art", "geckolib"]
@@ -13,9 +13,14 @@ anyhow = "1"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
 tempfile = "3"
 
 [profile.release]
 strip = true
 lto = "thin"
+
+[[example]]
+name = "effects"
+path = "scripts/effects/native/main.rs"

@@ -6,10 +6,13 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from blockbench import Blockbench
-from example import build
+from scripts.effects.geodesic_shell import geodesic_shell
+from scripts.effects.glow import glow
+from scripts.effects.tesseract import tesseract
+from scripts.blockbench import Blockbench
+from scripts.examples.copper_orbit import build
 
 
 def rejected(action, message):
@@ -131,7 +134,7 @@ def check_pose(bb, t, radius, center, rail):
 
 
 def test_rig(bb):
-    report = bb.call("tesseract_rig", source="native/model.geo.json", bone="outer",
+    report = tesseract(bb, source="native/model.geo.json", bone="outer",
                      texture="native/texture.png", out="rotating")
     assert report["center"] == [0, 8, 0] and report["radius"] == 6
     state = bb.open_project(name="test_spin", source="rotating/model.geo.json",
@@ -178,7 +181,7 @@ def test_rig(bb):
 
 
 def test_glow(bb):
-    report = bb.call("glow_rig", source="rotating/model.geo.json", texture="rotating/texture.png",
+    report = glow(bb, source="rotating/model.geo.json", texture="rotating/texture.png",
                      animations="rotating/model.animation.json", animation="tesseract_rotate",
                      bone="outer", radius=6, edges=True, sparks=6, out="lit")
     assert report["edge_planes"] == 112
@@ -221,17 +224,121 @@ def test_java(bb):
     print("OK Java model and texture round trip")
 
 
+def test_auto_open(bb):
+    with Blockbench(bb.workspace, bb.socket, bb.instance, auto_open=True) as auto:
+        model = auto.call("model_read", source="native/model.geo.json")["model"]
+        assert auto.project is None
+        saved = auto.call("model_save", model=model, out="copy.geo.json", texture="native/texture.png",
+                          animations="native/model.animation.json")
+        assert saved["auto_open"]["status"] == "opened"
+        assert saved["editor"]["cubes"] == 41 and saved["editor"]["animations"][0]["name"] == "orbit"
+        project = auto.project
+        auto.paint([{"op": "pixel", "x": 0, "y": 0, "color": "db8325"}])
+        after = auto.live("texture")["png_base64"]
+        revision = auto.revision
+        packed = auto.live("uv_pack", density=2, out="auto_pack", preview=False)
+        assert auto.project != project and auto.project == packed["editor"]["project"]
+        assert packed["editor"]["animations"][0]["name"] == "orbit"
+        again = auto.call("model_read", source="copy.geo.json", auto_open=True)
+        assert again["auto_open"]["status"] == "reused"
+        assert auto.project == project and auto.revision == revision
+        assert after == auto.live("texture")["png_base64"]
+        quiet = auto.export("auto_quiet", "bbmodel")
+        assert "auto_open" not in quiet and auto.project == project
+        exported = auto.export("auto_editable", "bbmodel", auto_open=True)
+        assert exported["editor"]["cubes"] == 41 and auto.project != project
+        copy = auto.call("project_copy", source=exported["files"][0], out="half_orbit.bbmodel", scale=0.5)
+        assert auto.project == copy["editor"]["project"] != exported["editor"]["project"]
+        assert copy["editor"]["cubes"] == exported["editor"]["cubes"]
+        assert copy["editor"]["animations"][0]["name"] == "orbit"
+        spin = tesseract(auto, source="native/model.geo.json", bone="outer",
+                         texture="native/texture.png", out="auto_spin")
+        assert spin["editor"]["animations"][0]["name"] == "tesseract_rotate"
+        lit = glow(auto, source="auto_spin/model.geo.json", texture="auto_spin/texture.png",
+                        animations="auto_spin/model.animation.json", animation="tesseract_rotate",
+                        bone="outer", radius=6, edges=True, sparks=6, out="auto_lit")
+        assert lit["editor"]["emission"] and lit["editor"]["name"] == "auto_lit"
+        assert auto.live("uv_check")["faces"] == lit["report"]["faces"]
+        java = auto.call("model_read", source="java/model.json", auto_open=True)
+        assert java["editor"]["format"] == "java_block"
+    print("OK auto-open, tab reuse with unsaved edits, UV pack, export, animation, glow and Java")
+
+
+def test_plugin_list(bb):
+    before = bb.call("scene", detail="summary")
+    installed = bb.call("plugin_list", scope="installed", query="blockbench_mcp")
+    assert installed["source"] == "editor" and installed["instance"] == before["instance"]
+    assert installed["total"] == 1
+    item = installed["plugins"][0]
+    assert item["id"] == "blockbench_mcp" and item["enabled"] and item["version"] == before["plugin"]
+    after = bb.call("scene", detail="summary")
+    assert before["project"] == after["project"]
+    print("OK installed plugin list, version, enabled state and unchanged tab")
+
+
+def test_measurements(bb):
+    geodesic_shell(bb, radius=6, center=[0, 8, 0], strut=0.25, spin_period=4, spin_tilt=18,
+            out="orbit_shield")
+    bundle = dict(source="orbit_shield/model.geo.json", texture="orbit_shield/base.png",
+                  emission="orbit_shield/emission.png", animations="orbit_shield/model.animation.json")
+    check = bb.call("model_check", **bundle)
+    assert check["ok"] and check["bones"] == 5 and check["cubes"] == 242
+    state = bb.open_project(name="moving_shield", **bundle)
+    bb.live("playback", animation="shield_spin", mode="seek", time=1.125)
+    camera = dict(size=128, center=[0, 8, 0], span=18, pitch=18, yaw=150)
+    original = bb.render(**camera)["png_base64"]
+    points = [dict(position=[0, 8, 0]), dict(target="node_0"),
+              dict(target="node_0", offset=[0.5, 0, 0]), dict(target="node_0", offset=[-0.5, 0, 0])]
+    pairs = [dict(a=0, b=1, distance=6), dict(a=2, b=3, distance=0.43)]
+    fast = tuple(map(int, state["plugin"].split("."))) >= (0, 12, 0)
+    if fast:
+        points.append(dict(target="shield_rotor"))
+        pairs.append(dict(a=0, b=4))
+        before = bb.live("scene", detail="summary")
+        timing = before["timeline"]
+        assert before["mode"] == "animate" and timing["animation"] == state["animations"][0]["id"]
+        assert not timing["playing"] and timing["time"] == 1.125 and timing["active"] == [timing["animation"]]
+    args = dict(animation="shield_spin", points=points, times=[0, 0.5, 2, 4], pairs=pairs)
+    test = bb.live("pose_probe", **args)
+    assert test["ok"] and test["mode"] == ("filtered" if fast else "scene")
+    assert math.dist(test["samples"][0]["points"][1], test["samples"][3]["points"][1]) < 1e-6
+    assert math.dist(test["samples"][0]["points"][1], test["samples"][1]["points"][1]) > 1
+    miss = bb.live("pose_probe", **{**args, "pairs": [dict(a=0, b=1, distance=5)]}, samples=False)
+    assert not miss["ok"] and not miss["samples"] and abs(miss["pairs"][0]["max_error"] - 1) < 1e-5
+    rejected(lambda: bb.live("pose_probe", **{**args, "times": [5]}), "outside")
+    assert bb.render(**camera)["png_base64"] == original
+    settings = dict(animation="shield_spin", out="samples", times=[0, 0.3, 0.7],
+                    camera_path=[{}, dict(yaw=36, pitch=32), dict(distance=72)], **camera)
+    first = bb.live("render_frames", **settings)
+    path = bb.workspace / first["frames"][1]
+    reference = path.read_bytes()
+    path.unlink()
+    retry = bb.live("render_frames", **settings, resume=True)
+    assert retry["captured"] == 1 and retry["reused"] == 2 and path.read_bytes() == reference
+    if fast:
+        assert bb.live("scene", detail="summary")["timeline"] == timing
+    assert bb.render(**camera)["png_base64"] == original
+    bb.live("playback", animation="shield_spin", mode="seek", time=0.3)
+    bb.render("direct.png", **dict(camera, yaw=36, pitch=32))
+    assert (bb.workspace / "direct.png").read_bytes() == reference
+    assert bb.live("scene", detail="summary")["revision"] == state["revision"]
+    print("OK shield measurements, resumed capture and restored timeline")
+
+
 def main():
     if not os.getenv("BB_SOCKET"):
         raise SystemExit("Set BB_SOCKET to an isolated Blockbench test window socket first")
     with tempfile.TemporaryDirectory() as root:
         with Blockbench(workspace=root) as bb:
             assert bb.call("status")["connected"]
+            test_plugin_list(bb)
             test_faces(bb)
             test_export(bb)
             test_rig(bb)
             test_glow(bb)
             test_java(bb)
+            test_measurements(bb)
+            test_auto_open(bb)
 
 
 if __name__ == "__main__":

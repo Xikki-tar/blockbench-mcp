@@ -1,26 +1,54 @@
-mod bridge;
-mod converter;
-mod glow;
-mod protocol;
-mod schema;
-mod sequence;
+mod animation;
+mod editor;
+mod mesh;
+mod models;
+mod render;
+mod scene;
+mod server;
 mod storage;
-mod tesseract;
-mod texture;
-mod tools;
+pub mod texture;
 mod uv;
 
 use anyhow::{Context, Result, bail};
+use editor::plugins;
 use serde_json::{Value, json};
+use server::{protocol, schema};
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
 const LIMIT: usize = 32 * 1024 * 1024;
 
-struct App {
+pub use storage::{json_bytes, text};
+pub use uv::{audit_bitmap, crop_cube};
+
+pub struct App {
     root: PathBuf,
     socket: Option<PathBuf>,
     converter: Option<PathBuf>,
+    auto_open: bool,
+    plugin_cache: std::cell::RefCell<Option<plugins::PluginCatalog>>,
+}
+
+impl App {
+    pub fn workspace(root: PathBuf) -> Result<Self> {
+        let root = root.canonicalize().context("Workspace must exist")?;
+        anyhow::ensure!(root.is_dir(), "Not a workspace directory");
+        Ok(Self {
+            root,
+            socket: None,
+            converter: None,
+            auto_open: false,
+            plugin_cache: Default::default(),
+        })
+    }
+}
+
+fn cli_output(line: &str) -> Result<()> {
+    let mut output = io::stdout().lock();
+    match writeln!(output, "{line}").and_then(|_| output.flush()) {
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        result => Ok(result?),
+    }
 }
 
 pub fn run() -> Result<()> {
@@ -28,10 +56,12 @@ pub fn run() -> Result<()> {
     let mut root = std::env::current_dir()?;
     let mut socket = None;
     let mut converter = None;
+    let mut auto_open = false;
     let mut mode = String::from("serve");
     while let Some(flag) = args.next() {
         match flag.to_str().context("Expected an option")? {
             "--workspace" => root = PathBuf::from(args.next().context("Expected workspace path")?),
+            "--auto-open" => auto_open = true,
             "--converter" => {
                 let script = PathBuf::from(args.next().context("Expected converter script path")?);
                 anyhow::ensure!(
@@ -44,14 +74,12 @@ pub fn run() -> Result<()> {
                 socket = Some(PathBuf::from(args.next().context("Expected socket path")?))
             }
             "--version" | "-V" => {
-                println!("blockbench_mcp {}", env!("CARGO_PKG_VERSION"));
-                return Ok(());
+                return cli_output(concat!("blockbench_mcp ", env!("CARGO_PKG_VERSION")));
             }
             "--help" | "-h" => {
-                println!(
-                    "blockbench_mcp [--workspace DIR] [--socket PATH] [--converter /path/to/pixel_art_converter_v4.py] [serve | tools | call TOOL [JSON]]\nDefault: MCP stdio. With call, JSON may also come from stdin. Files use paths relative to DIR."
+                return cli_output(
+                    "blockbench_mcp [--workspace DIR] [--socket PATH] [--auto-open] [--converter /path/to/pixel_art_converter_v4.py] [serve | tools | call TOOL [JSON]]\nDefault: MCP stdio. With call, JSON may also come from stdin. Files use paths relative to DIR.\n--auto-open shows model_save, mesh_build, project_copy and uv_pack results in Blockbench. Override per call with auto_open. model_read and export require explicit auto_open=true.\npixel_convert uses the bundled script with python3 -I and Pillow. Use --converter for a trusted override.",
                 );
-                return Ok(());
             }
             s @ ("serve" | "tools" | "call") => {
                 mode = s.to_owned();
@@ -60,12 +88,11 @@ pub fn run() -> Result<()> {
             other => bail!("Unknown option: {other}"),
         }
     }
-    let root = root.canonicalize().context("Workspace must exist")?;
-    anyhow::ensure!(root.is_dir(), "Not a workspace directory");
     let app = App {
-        root,
         socket,
         converter,
+        auto_open,
+        ..App::workspace(root)?
     };
     if mode == "call" {
         let name = args
@@ -79,13 +106,11 @@ pub fn run() -> Result<()> {
         };
         anyhow::ensure!(args.next().is_none(), "Unexpected trailing arguments");
         let value = app.invoke(&name, input)?;
-        println!("{}", serde_json::to_string(&value)?);
-        return Ok(());
+        return cli_output(&serde_json::to_string(&value)?);
     }
     anyhow::ensure!(args.next().is_none(), "Unexpected trailing arguments");
     if mode == "tools" {
-        println!("{}", serde_json::to_string_pretty(&schema::catalog())?);
-        return Ok(());
+        return cli_output(&serde_json::to_string_pretty(&schema::catalog())?);
     }
     let mut reader = io::stdin().lock();
     let mut writer = io::stdout().lock();
