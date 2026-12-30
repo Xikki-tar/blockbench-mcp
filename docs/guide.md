@@ -1,93 +1,93 @@
-# Руководство по Blockbench MCP
+# Blockbench MCP guide
 
-[На главную](../README.md) · [Список инструментов](#все-инструменты)
+[Home](../README.md) · [Tool reference](#tool-reference)
 
-[English quick start](quick_start.md) · [Плагин](../plugin/blockbench_mcp.js) · [Пример на Python](../scripts/examples/copper_orbit.py)
+[Quick start](quick_start.md) · [Plugin](../plugin/blockbench_mcp.js) · [Python example](../scripts/examples/copper_orbit.py)
 
-Локальный MCP-сервер для Blockbench. Собирай модели из кубов, рисуй пиксельные текстуры, проверяй UV и записывай анимации в GIF и MP4. Сервер на Rust принимает запросы по stdio и общается с настольным редактором через Unix-сокет. Для работы с файлами достаточно командной строки.
+Blockbench MCP is a local server for building cube models, painting pixel textures, checking UVs and recording GIFs and MP4s. The Rust server communicates with MCP clients over stdio and with Blockbench Desktop over a Unix socket. You can work with files directly from the command line.
 
-| Copper Orbit | Вращение тессеракта | Свечение и искры | Наклон оси щита |
+| Copper Orbit | Rotating tesseract | Glow and sparks | Tilting shield |
 | :---: | :---: | :---: | :---: |
-| ![Вращение бирюзовой рамки вокруг кристалла](media/copper_orbit.gif) | ![Проекция тессеракта из той же медной рамки](media/tesseract.gif) | ![Светящийся кристалл и орбиты искр](media/glow.gif) | ![Ось вращающегося щита описывает восьмёрку](media/rotating_shield.gif) |
+| ![A turquoise frame rotating around a crystal](media/copper_orbit.gif) | ![A tesseract projected from the same copper frame](media/tesseract.gif) | ![A glowing crystal and orbiting sparks](media/glow.gif) | ![The spinning shield axis traces a figure eight](media/rotating_shield.gif) |
 
-Первые три анимации сняты через `render_animation` в Blockbench. Сначала `tesseract.py` превратил рамку Copper Orbit в проекцию четырёхмерного куба. Затем `glow.py` добавил к модели светящиеся детали и анимацию искр. Четвёртый пример собран из `geodesic_shell.py`, `render_frames` и `encode_animation`. [Пример с проверкой радиуса и движением камеры](#проверка-модели-и-запись-с-движущейся-камерой).
+The first three animations were captured in Blockbench using `render_animation`. First, `tesseract.py` turned the Copper Orbit frame into a projection of a four-dimensional cube. Then `glow.py` added luminous parts and animated sparks. The fourth example combines `geodesic_shell.py`, `render_frames` and `encode_animation`. [See how to verify the radius and animate the camera](#check-a-model-and-record-with-a-moving-camera).
 
-[Проект Copper Orbit](../workspace/copper_orbit/project/model.bbmodel) · [Геометрия GeckoLib](../workspace/copper_orbit/native/model.geo.json) · [Клип](../workspace/copper_orbit/native/model.animation.json) · [Атлас 32 × 32](../workspace/copper_orbit/native/texture.png)
+[Copper Orbit project](../workspace/copper_orbit/project/model.bbmodel) · [GeckoLib geometry](../workspace/copper_orbit/native/model.geo.json) · [Animation clip](../workspace/copper_orbit/native/model.animation.json) · [32 × 32 atlas](../workspace/copper_orbit/native/texture.png)
 
 <details>
-<summary>Содержание</summary>
+<summary>Table of contents</summary>
 
-- [Быстрый старт](#быстрый-старт)
-- [Рендер без запуска Blockbench](#рендер-без-запуска-blockbench)
-- [Проверки и версии модели](#проверки-и-версии-модели)
-- [Подключение Blockbench](#подключение-blockbench)
+- [Quick start](#quick-start)
+- [Render without opening Blockbench](#render-without-opening-blockbench)
+- [Model checks and versioning](#model-checks-and-versioning)
+- [Connect Blockbench](#connect-blockbench)
 - [Codex](#codex)
-- [Поиск и скачивание плагинов](#поиск-и-скачивание-плагинов)
-- [Автооткрытие модели](#автооткрытие-модели)
-- [Code Mode на Python](#code-mode-на-python)
-- [Варианты одной модели Minecraft Java](#варианты-одной-модели-minecraft-java)
-- [Практика с текстурами](#практика-с-текстурами)
-- [Вращение тессеракта и запись клипа](#вращение-тессеракта-и-запись-клипа)
-- [Треугольный щит](#треугольный-щит)
-- [Свечение в модели](#свечение-в-модели)
-- [Синхронизация и проверка анимаций](#синхронизация-и-проверка-анимаций)
-- [Проверка модели и запись с движущейся камерой](#проверка-модели-и-запись-с-движущейся-камерой)
-- [GIF и MP4 из игровых кадров](#gif-и-mp4-из-игровых-кадров)
-- [Все инструменты](#все-инструменты)
-- [Ограничения и файлы](#ограничения-и-файлы)
-- [Проверки](#проверки)
+- [Find and download plugins](#find-and-download-plugins)
+- [Open models automatically](#open-models-automatically)
+- [Code Mode in Python](#code-mode-in-python)
+- [Minecraft Java model variants](#minecraft-java-model-variants)
+- [Working with textures](#working-with-textures)
+- [Rotate a tesseract and record a clip](#rotate-a-tesseract-and-record-a-clip)
+- [Triangular shield](#triangular-shield)
+- [Add glow to a model](#add-glow-to-a-model)
+- [Synchronize and check animations](#synchronize-and-check-animations)
+- [Check a model and record with a moving camera](#check-a-model-and-record-with-a-moving-camera)
+- [Create GIFs and MP4s from game captures](#create-gifs-and-mp4s-from-game-captures)
+- [Tool reference](#tool-reference)
+- [File handling and limits](#file-handling-and-limits)
+- [Tests](#tests)
 
 </details>
 
-## Быстрый старт
+## Quick start
 
-**Версия 0.21.1 · Linux · Rust 1.90+**
+**Version 0.21.1 · Linux · Rust 1.90+**
 
-Из корня репозитория собери сервер и установи исполняемый файл в локальную папку `bin`. Если ты распаковал готовую сборку для Linux x86_64, переходи к проверке UV.
+From the repository root, build the server and install the executable in the local `bin` directory. If you unpacked a prebuilt Linux x86_64 release, skip to the UV check.
 
 ```sh
 cargo build --release --locked
 install -Dm755 target/release/blockbench_mcp bin/blockbench_mcp
 ```
 
-Проверь развёртку встроенной модели. Для этой проверки не требуются редактор, Minecraft и Python.
+Check the included model’s UV layout. This check runs without Blockbench, Minecraft or Python.
 
 ```sh
 ./bin/blockbench_mcp --workspace workspace call uv_check '{"source":"copper_orbit/native/model.geo.json","texture":"copper_orbit/native/texture.png","limit":8}'
 ```
 
-В результате должно быть 198 граней, 300 проверенных рёбер и `stretched=0`. Все входные и выходные пути инструментов отсчитываются от `workspace`. Git отслеживает в этой папке только файлы демонстрационной модели и `.gitkeep`.
+Expect 198 faces, 300 checked edges and `stretched=0`. All tool input and output paths are relative to `workspace`. Git tracks only the demo files and `.gitkeep` in that directory.
 
-## Рендер без запуска Blockbench
+## Render without opening Blockbench
 
-Сервер может снять кадр, записать видео и найти исходный пиксель текстуры по координатам на снимке. [Скрипт на Python](../scripts/examples/offline.py) показывает весь процесс на Copper Orbit. Он создаёт снимок проекта, ставит блик на копии атласа и проверяет, какие ещё грани изменятся. Чтобы сразу получить MP4, установи FFmpeg и добавь к команде `--movie`.
+The server can render a still, record a video and trace an image coordinate back to a texture pixel. The [Python example](../scripts/examples/offline.py) walks through this process with Copper Orbit. It takes a project snapshot, adds a highlight to a copy of the atlas and checks which other faces will change. To generate an MP4 as well, install FFmpeg and append `--movie`.
 
 ```sh
 python3 scripts/examples/offline.py offline_orbit
 ```
 
-| Исходный кадр | Пиксель на атласе | Копия с бликом |
+| Original frame | Atlas pixel | Copy with highlight |
 | :---: | :---: | :---: |
-| ![Медная рама](media/offline_before.png) | ![Выбранный пиксель отмечен жёлтой рамкой](media/offline_pixel.png) | ![Новый блик на заклёпках](media/offline_after.png) |
+| ![Copper frame](media/offline_before.png) | ![Selected pixel outlined in yellow](media/offline_pixel.png) | ![New highlights on the rivets](media/offline_after.png) |
 
-В исходном кадре точка `[222, 155]` попадает в южную грань заклёпки `rivet_7`. На атласе это пиксель `[27, 1]`. У восьми заклёпок общая текстура на всех шести сторонах. Изменение одного пикселя затрагивает 48 граней.
+In the original frame, `[222, 155]` hits the south face of `rivet_7` at atlas pixel `[27, 1]`. Eight rivets share the same texture on all six sides, so changing one pixel affects 48 faces.
 
-### Как показать модель до покраски
+### Preview an unpainted model
 
-В версии 0.15.0 параметр `clay` задаёт цвет неокрашенных поверхностей в виде шести цифр RGB. Он подходит для сравнения формы деталей. Мягкие контактные тени помогают различить накладки при виде спереди. Следующий пример создаёт два куба и показывает их без PNG и развёртки.
+Since 0.15.0, `clay` accepts a six-digit RGB color for unpainted surfaces. Use it to compare shapes. Soft contact shadows make raised details easier to see from the front. This example creates two cubes and renders them without a PNG or UV layout.
 
 ```sh
 ./bin/blockbench_mcp --workspace workspace call model_save '{"model":{"elements":[{"from":[0,0,4],"to":[16,16,12]},{"from":[4,4,12],"to":[12,12,15]}]},"out":"bare_frame.json","auto_open":false}'
 ./bin/blockbench_mcp --workspace workspace call render_offline '{"source":"bare_frame.json","clay":"c9cbd6","size":512,"samples":2,"span":20,"yaw":14,"pitch":12,"out":"bare_frame.png","preview":false}'
 ```
 
-Для кубов без `faces` видны все шесть сторон. В заданном наборе граней Java или BBModel цвет получают стороны без назначенной карты. Скрытые через `texture: null` грани остаются скрытыми. В смешанной сцене можно оставить встроенный атлас на ядре и использовать `clay` для окружающих деталей. Для назначенных текстур по-прежнему потребуется изображение. Кубы GeckoLib без UV тоже можно показать однотонными.
+Cubes without `faces` show all six sides. For explicit Java or BBModel faces, the color applies to sides without an assigned map. Faces hidden with `texture: null` stay hidden. You can keep an embedded atlas on the core and use `clay` on surrounding parts. Assigned textures still require an image. GeckoLib cubes without UVs also support solid colors.
 
-Цвет и контактное затенение используются при рендере. Исходная геометрия, карта и UV остаются прежними. Тени вычисляются по видимой глубине кадра, поэтому тонкие и закрытые детали могут не давать тени. При `shade: false` затенение отключается. Параметр доступен для одиночных кадров, серий, видео и повторного выбора через `uv_pick`. Попадание в однотонный участок возвращает `kind="clay"`, координаты и имя детали. Полей `texel`, `uv` и увеличенного фрагмента текстуры у него нет.
+Color and contact shading affect only the render, leaving geometry, maps and UVs intact. Shadows use visible depth, so thin or occluded parts may cast no shadow. Set `shade: false` to disable shading. Clay works with stills, sequences, videos and repeated picks via `uv_pick`. A solid surface hit returns `kind="clay"`, coordinates and a part name, without `texel`, `uv` or a magnified texture swatch.
 
-### Как найти грань
+### Identify a face
 
-Запусти пример из корня проекта через Python. Для CLI можно отправить те же параметры в `call render_offline` и `call uv_pick`.
+Run this Python example from the repository root. The CLI accepts the same parameters with `call render_offline` and `call uv_pick`.
 
 ```python
 from scripts.blockbench import Blockbench
@@ -102,22 +102,22 @@ with Blockbench("workspace") as bb:
         print(pick["hit"]["cube_path"], pick["hit"]["face"], pick["hit"]["texel"])
 ```
 
-- Координаты отсчитываются с нуля от левого верхнего угла исходного PNG. Используй `view` из ответа, чтобы сохранить камеру, время, выбор костей и материалы.
-- `hit` содержит кость, куб, индекс, сторону, координаты в сцене, цвет и путь к грани. На фоне `hit` равен `null`. В `uv` координаты даны в единицах развёртки, а в `texel` указаны целые координаты PNG. Если текстура растянута, сравни их с `corners` и оценкой плотности в `texture_audit`.
-- `layers` идёт от камеры до ближайшей непрозрачной поверхности. Можно выбирать детали за стеклом. `limit` задаёт от 1 до 64 слоёв, обычно восемь. `preview=true` вернёт увеличенную область атласа. При сглаживании доступна отдельная выборка `sample=[sx,sy]` внутри пикселя.
+- Coordinates start at zero in the top-left corner of the original PNG. Reuse the returned `view` to preserve the camera, time, bone selection and materials.
+- `hit` includes the bone, cube, index, side, scene coordinates, color and face path. Background hits return `null`. The `uv` field uses UV units and `texel` uses integer PNG coordinates. For stretched textures, compare these with `corners` and the density estimate from `texture_audit`.
+- `layers` runs from the camera to the nearest opaque surface, allowing picks behind glass. Set `limit` to 1–64 layers (default 8). Use `preview=true` for a magnified atlas region. With antialiasing, `sample=[sx,sy]` selects an individual sample within the pixel.
 
-### Модели, камера и свет
+### Models, camera and lighting
 
-- Для GeckoLib укажи `source` и `texture`. Если нужны ключи, добавь путь `animations` и имя клипа `animation`. Для BBModel с одним встроенным PNG достаточно файла проекта и имени встроенного клипа. Отдельная карта `texture` заменяет встроенную только в текущем вызове. Статические модели Minecraft Java могут наследовать файл из `assets`.
-- Для кубов с одним атласом используй `render_offline`. У BBModel учитываются видимость, дерево групп, коробочная и ручная развёртки. Работают числовые углы Эйлера, перемещения и масштабы с линейным или ступенчатым переходом. Сложные выражения, кватернионы и дополнительные режимы интерполяции требуют редактора. Для сеток подходит `mesh_render`.
-- Передай `bones=["outer"]` для съёмки только собственных кубов указанных костей. Родительские преобразования сохраняются. Модель на диске остаётся прежней.
-- `yaw` и `pitch` измеряются в градусах. `center` и `span` задаются в координатах Blockbench, `distance` включает перспективу. Без явного положения камера подбирается по первой позе. Для крупного плана задай центр и охват вручную.
-- `size` задаёт сторону от 64 до 1536. `samples=2` берёт четыре пробы на пиксель без размытия рисунка атласа. Допустимо 1–4 пробы на ось при `size × samples ≤ 4608`. Фон непрозрачный, по умолчанию `100e1b`.
-- Для источников света передавай `texture="base.png"` и `emission="emission.png"` одинакового размера. У готового `texture.png` с запечённым свечением вторая карта удвоит свет. `ambient` от 0 до 1 управляет основной яркостью, `gain` от 0 до 2 задаёт усиление карты свечения. Глубина стекла и закрытие непрозрачными деталями учитываются для каждой пробы. Цвета могут отличаться от редактора и игры.
+- For GeckoLib, specify `source` and `texture`. To animate, add the `animations` path and `animation` clip name. A BBModel with one embedded PNG needs only the project file and embedded clip name. An external `texture` overrides the embedded map for one call. Static Minecraft Java models can inherit from a file under `assets`.
+- Use `render_offline` for cubes with one atlas. BBModel rendering respects visibility, the group hierarchy, box UVs and per-face UVs. Numeric Euler angles, translations and scales support linear and stepped interpolation. Complex expressions, quaternions and other interpolation modes require the editor. Use `mesh_render` for meshes.
+- Pass `bones=["outer"]` to render only cubes belonging directly to the selected bones. Parent transforms still apply. The model on disk stays unchanged.
+- Specify `yaw` and `pitch` in degrees and `center` and `span` in Blockbench units. Set `distance` to enable perspective. By default, the camera fits the first pose. For close-ups, set the center and span manually.
+- `size` sets the side length to 64–1536 pixels. With `samples=2`, the renderer takes four samples per pixel without blurring the atlas pattern. Use 1–4 samples per axis with `size × samples ≤ 4608`. The background is opaque and defaults to `100e1b`.
+- For emission, supply matching `texture="base.png"` and `emission="emission.png"` dimensions. Adding emission to a `texture.png` with baked glow doubles the light. Use `ambient` (0–1) for base brightness and `gain` (0–2) for emission strength. Each sample accounts for glass depth and opaque occlusion. Colors may differ from the editor or game.
 
-### Сетки, кубы и анимация в одном проекте Free
+### Meshes, cubes and animation in a Free project
 
-В версии 0.18.0 команда `mesh_render` читает сетки и кубы с развёрткой по граням из одного файла `.bbmodel`. Достаточно одного встроенного атласа. Матовая основа и свечение могут быть двумя внешними PNG одного размера. Для плоского освещения полигонов выбери `lighting="faceted"`.
+Since 0.18.0, `mesh_render` reads meshes and per-face UV cubes from a single `.bbmodel`. One embedded atlas is enough. You can also provide separate base and emission PNGs of equal size. Use `lighting="faceted"` for flat polygon shading.
 
 ```python
 with Blockbench(workspace="workspace", auto_open=False) as bb:
@@ -130,31 +130,31 @@ with Blockbench(workspace="workspace", auto_open=False) as bb:
             format="mp4", out="turn")
 ```
 
-Для примера нужны проект с клипом `spin` длиной от секунды и две карты. Без `animation` сохраняется исходная поза. С именем клипа без времени берётся нулевой кадр. Локальные ключи групп могут быть линейными или ступенчатыми. `times` сохраняет порядок и повторы. Каждой отметке может соответствовать свой ракурс из `camera_path`. Для облёта застывшей позы совмещай `time` с `camera_path`. Путь `out` для серии должен указывать на новую папку.
+This example requires two maps and a project with a `spin` clip at least one second long. Omit `animation` for the rest pose. A named clip starts at time zero by default. Local group keys support linear or stepped interpolation. `times` preserves order and duplicates. Each timestamp can have a corresponding `camera_path` entry. Combine `time` with `camera_path` to orbit a frozen pose. For a sequence, `out` must name a new directory.
 
-`translucent=true` смешивает слои стекла с учётом глубины. Вместе с `additive=true` видна и карта свечения на прозрачной основе. Непрозрачная рамка перекрывает свет позади неё. Для обрезки снимка задай в слое команды `texture` поле `crop=[x,y,width,height]` в пикселях исходного PNG.
+Set `translucent=true` to blend glass layers in depth order. Add `additive=true` to show emission on transparent surfaces. Opaque frames block light behind them. To crop an image, set `crop=[x,y,width,height]` on a `texture` layer in source PNG pixels.
 
-`mesh_check` проверяет геометрию в исходной позе. Пропущенные грани могут давать открытые рёбра у отдельных плоскостей эффектов. `mesh_export` сохраняет статические OBJ, MTL и карты. Для редактируемой анимации оставь исходный BBModel.
+`mesh_check` examines geometry in the rest pose. Missing faces can leave open edges on individual effect planes. `mesh_export` saves static OBJ, MTL and texture files. Keep the original BBModel for editable animation.
 
-### Статический блок для NeoForge 1.21.1
+### Static block for NeoForge 1.21.1
 
 ```sh
 ./bin/blockbench_mcp --workspace workspace call mesh_export '{"source":"machine.bbmodel","neoforge_block":"my_mod:machine","out":"pack"}'
 ```
 
-Папка `pack/assets/my_mod` содержит OBJ, MTL, текстуру PNG, модели блока и предмета и один вариант состояния. Экспорт делит координаты вершин на 16. Диапазон от 0 до 16 по каждой оси занимает одну ячейку Minecraft. Сохраняется исходная точка отсчёта. Используй один совмещённый атлас и новую папку для каждого экспорта. Чтобы подключить ассет, перенеси содержимое `pack` в `src/main/resources` и зарегистрируй блок и предмет в моде с тем же идентификатором.
+`pack/assets/my_mod` contains OBJ, MTL, a PNG texture, block and item models and one blockstate variant. Export divides vertex coordinates by 16, so 0–16 along each axis spans one Minecraft block. The origin stays fixed. Use a single combined atlas and a new directory for each export. Copy the contents of `pack` into `src/main/resources` and register the block and item in your mod under the same identifier.
 
-### Полная запись и продолжение после остановки
+### Record a full clip and resume interrupted captures
 
 ```sh
 ./bin/blockbench_mcp --workspace workspace call render_offline '{"source":"copper_orbit/project/model.bbmodel","animation":"orbit","size":384,"samples":2,"yaw":32,"pitch":27,"format":"mp4","fps":25,"out":"orbit_movie","preview":false}'
 ```
 
-Один вызов сохранит `animation.mp4`, `preview.png` и `capture.json` в новую папку. Для GIF есть `format="gif"`, для обоих вариантов выбери `both`. При `format="frames"` сервер выдаёт упорядоченные пути `frames` для дальнейшего вызова `encode_animation`. Сохранение PNG не требует FFmpeg.
+One call saves `animation.mp4`, `preview.png` and `capture.json` in a new directory. Choose `format="gif"` for GIF or `both` for both formats. With `format="frames"`, the server returns ordered `frames` paths for `encode_animation`. Saving PNGs requires no FFmpeg installation.
 
-Укажи `start` и `duration` в секундах или перечисли метки `times` в желаемом порядке. По умолчанию записывается один клип без повтора конечной позы. У неподвижной модели можно задать путь камеры без анимации. В `camera_path` передавай по объекту на каждый кадр с нужными полями `yaw`, `pitch`, `span`, `center` и `distance`. Число рабочих потоков `workers` от 1 до 8. Счётчик `margin` показывает минимальное поле, `edge_frames` перечисляет кадры у края изображения, `blank_frames` отмечает кадры цвета фона.
+Set `start` and `duration` in seconds or list `times` in the desired order. By default, the server captures one clip without repeating the final pose. Static models can use a camera path without animation. Supply one `camera_path` object per frame with the desired `yaw`, `pitch`, `span`, `center` and `distance` fields. Set `workers` to 1–8 threads. `margin` reports the smallest border, `edge_frames` lists frames near the image edge and `blank_frames` flags frames filled with the background color.
 
-Длинную запись можно разбить на несколько вызовов. Укажи новую папку `checkpoint`, отдельную от `out`. При обрыве повтори тот же вызов с `resume=True`. Для контролируемой остановки выбери `max_new`. Следующий пример записывает сто кадров порциями до сорока.
+For long captures, use a new `checkpoint` directory separate from `out`. After an interruption, repeat the call with `resume=True`. Set `max_new` to stop after a specific number of new frames. This example records 100 frames in batches of up to 40.
 
 ```python
 from scripts.blockbench import Blockbench
@@ -170,33 +170,33 @@ with Blockbench("workspace") as bb:
     print(result["files"])
 ```
 
-В промежуточной папке остаются параметры, PNG и их контрольные суммы. Сервер сверяет настройки, версию, содержимое модели, карт и анимации. При несовпадении выбирай новую папку для новой записи. Число потоков, итоговый формат, папку результата и размер порции можно менять. Окончательный результат публикуется только при `capture.complete=true`. Папка с проверенными кадрами сохраняется для повторного использования. Учитывай место для этих PNG и временной копии на время упаковки.
+The checkpoint holds settings, PNGs and checksums. The server verifies the settings, version, model, maps and animation. If they differ, start a new capture in a fresh directory. You can change the thread count, output format, destination and batch size. Final files appear only when `capture.complete=true`. Verified frames remain available for reuse. Allow disk space for the PNGs and a temporary copy during encoding.
 
-В одном задании допустимы до 1920 кадров и 1440 миллионов пикселей для MP4 или PNG. Для GIF и обоих форматов вместе пределы составляют 960 кадров и 320 миллионов пикселей. С учётом сглаживания общий лимит равен шести миллиардам выборок. Для MP4 используй чётный размер. Частота 1–50 кадров в секунду.
+MP4 and PNG jobs support up to 1,920 frames and 1.44 billion pixels. GIF and dual-format jobs support 960 frames and 320 million pixels. The total limit including antialiasing is six billion samples. Use an even size for MP4. Frame rates range from 1 to 50 fps.
 
-## Проверки и версии модели
+## Model checks and versioning
 
-В примерах на Python используется `from scripts.blockbench import Blockbench`. Пути для собственных моделей замени на свои относительно рабочей папки.
+Python examples assume `from scripts.blockbench import Blockbench`. Substitute your own model paths relative to the workspace.
 
-### Проверка света и изменений текстуры
+### Audit lighting and texture changes
 
-`texture_audit` работает без редактора с одной геометрией GeckoLib, Java-моделью или кубическим проектом BBModel с одним атласом. Обязателен путь `source`. Путь `texture` можно опустить только у проекта с единственным встроенным PNG. Внешняя текстура имеет приоритет. Если передаёшь `emission`, укажи в `texture` основу до добавления свечения. Для сравнения с прежней версией добавь `reference`. Все PNG должны совпадать по размеру.
+`texture_audit` works offline with a single GeckoLib geometry, Java model or cube-based BBModel with one atlas. Supply `source`. Only projects with one embedded PNG can omit `texture`. An external texture takes precedence. When passing `emission`, set `texture` to the base before adding glow. Supply `reference` to compare against a previous version. All PNGs must have identical dimensions.
 
 ```bash
 ./bin/blockbench_mcp --workspace workspace call texture_audit '{"source":"native/model.geo.json","texture":"native/base.png","emission":"native/emission.png","reference":"before/base.png","gain":1.05,"limit":8}'
 ./bin/blockbench_mcp --workspace workspace call texture_audit '{"source":"mount.bbmodel","reference":"before/texture.png"}'
 ```
 
-- `changes.bones` и `changes.examples` показывают, какие кости и грани используют изменённые пиксели. `shared_pixels` считает пиксели с несколькими ссылками, `unused_pixels` в разделе изменений — правки вне корректных UV. Границы `[x0,y0,x1,y1]` исключают правый и нижний края.
-- В BBModel учитываются видимые кубы и включённые грани. В примерах `cube_path` указывает на элемент исходного проекта. Для явной развёртки `uv_source` ведёт к UV грани, для коробочной — к `uv_offset` куба.
-- `alpha.faces` различает плотные участки, маски с отверстиями, полупрозрачность, чистое свечение и пустые грани. `emission.clipped_pixels` считает пиксели, где хотя бы один канал превышает 255 при сложении основы и света на чёрном фоне с учётом альфы. `clipped_white_pixels` показывает, сколько из них стали белыми. Параметр `gain` от 0 до 2 задаёт усиление света, по умолчанию 1. Оценка не учитывает затенение и перекрытие деталей в сцене.
-- `density` задаёт целевое число пикселей на единицу модели. По умолчанию берётся медиана по граням. Отклонения каждого ребра сверх относительного допуска `tolerance` от 0 до 1, по умолчанию 0,1, показаны в `density.examples`. На моделях со смешанной плотностью различия могут быть намеренными.
+- `changes.bones` and `changes.examples` identify bones and faces using changed pixels. `shared_pixels` counts pixels with multiple references. Under changes, `unused_pixels` counts edits outside valid UVs. Bounds `[x0,y0,x1,y1]` exclude the right and bottom edges.
+- BBModel checks cover visible cubes and enabled faces. In examples, `cube_path` identifies the original element. `uv_source` points to the face UVs for explicit layouts or the cube’s `uv_offset` for box UVs.
+- `alpha.faces` distinguishes opaque areas, cutouts, translucent surfaces, emission-only surfaces and empty faces. `emission.clipped_pixels` counts pixels where any channel exceeds 255 when combining base and emission over black with alpha applied. `clipped_white_pixels` counts those that turn white. `gain` controls emission strength from 0 to 2 (default 1). The estimate excludes scene shading and occlusion.
+- `density` sets the target pixels per model unit and defaults to the median across faces. `density.examples` lists edges exceeding the relative `tolerance` of 0–1 (default 0.1). Mixed densities may be intentional.
 
-`limit` от 1 до 100 ограничивает каждый список, по умолчанию 20. В примерах приоритет имеют разные области атласа. Ошибочные грани перечислены в `invalid_examples` и исключены из покрытия. Поддерживаются до 8192 кубов, PNG до 2048×2048 и суммарно до 32 миллионов пикселей по различным прямоугольникам UV.
+`limit` caps each list at 1–100 entries (default 20). Examples prioritize distinct atlas regions. Invalid faces appear in `invalid_examples` and do not count toward coverage. Limits are 8,192 cubes, 2048 × 2048 PNGs and 32 million pixels across distinct UV rectangles.
 
-### Сравнение двух версий модели
+### Compare two model versions
 
-`model_diff` работает без редактора. Оба файла должны иметь один формат — GeckoLib, Java или BBModel. В Java-моделях сервер учитывает наследование от локальных файлов. Пару внешних PNG можно указать для GeckoLib и Java, дорожки из отдельных файлов поддерживаются для GeckoLib.
+`model_diff` runs offline. Both files must use the same format (GeckoLib, Java or BBModel). Java comparisons resolve local parent files. GeckoLib and Java support paired external PNGs. GeckoLib also supports tracks from separate files.
 
 ```python
 with Blockbench("workspace") as bb:
@@ -208,17 +208,17 @@ with Blockbench("workspace") as bb:
     print(report["equal"], report["counts"], report["texture"])
 ```
 
-`counts` показывает добавления, удаления и изменения костей, кубов, поверхностей, UV, метаданных, анимаций и текстуры. В `changes` указаны исходные индексы с обеих сторон. `limit` ограничивает число примеров от 0 до 256, по умолчанию 32. Числа сравниваются с абсолютным допуском `epsilon=0.000001`. Для точного сравнения укажи 0. При перестановке безымянных и одноимённых деталей сначала сопоставляются совпадающие экземпляры. Если сразу несколько одинаковых деталей изменены, соответствие определяется по форме и имени. Каналы сравниваются по записанным ключам без воспроизведения.
+`counts` reports additions, removals and changes to bones, cubes, surfaces, UVs, metadata, animations and textures. `changes` includes original indices on both sides. `limit` allows 0–256 examples (default 32). Numeric comparisons use absolute tolerance `epsilon=0.000001`. Set it to 0 for exact comparisons. For reordered unnamed or identically named parts, exact matches take priority. If several identical parts change, the server matches by shape and name. It compares stored channel keys without playback.
 
-Для пары `.bbmodel` достаточно `bb.call("model_diff", source="old.bbmodel", target="new.bbmodel", mask=True)`. Сравниваются и скрытые кубы, и корневые элементы, и группы. `source_cube` и `target_cube` указывают на индексы в соответствующем массиве `elements`. UUID связывают записи только внутри файла. Выделение, раскрытие групп и локальные пути редактора игнорируются. Грани с `texture=null` считаются отключёнными, у коробочной UV проверяются сохранённые параметры.
+For two `.bbmodel` files, use `bb.call("model_diff", source="old.bbmodel", target="new.bbmodel", mask=True)`. The comparison includes hidden cubes, root elements and groups. `source_cube` and `target_cube` index the respective `elements` arrays. UUIDs link records only within each file. Selection, group expansion and local editor paths are ignored. Faces with `texture=null` are disabled. Box UV comparisons use stored parameters.
 
-BBModel должен содержать кубы, один встроенный PNG без слоёв и однозначные имена групп и клипов. Поддерживаются аниматоры групп с ключами `position`, `rotation` и `scale`. Контроллеры анимации и смешивание форматов не поддерживаются. Сервер не открывает внешние ссылки из проекта. Для этой пары файлов указывать отдельные PNG и JSON анимаций нельзя.
+BBModel requires cubes, one embedded single-layer PNG and unambiguous group and clip names. Group animators support `position`, `rotation` and `scale` keys. Animation controllers and mixed formats are unsupported. The server ignores external project references. Do not supply separate PNGs or animation JSON files for this pair.
 
-При `mask=True` ответ включает PNG в поле `png_base64` клиента Python. Розовые пиксели отмечают точные различия RGBA, остальные прозрачны. В `texture.bounds` правый и нижний края исключены. Файлы не создаются.
+With `mask=True`, the Python client returns a PNG in `png_base64`. Pink pixels mark exact RGBA differences. All other pixels are transparent. `texture.bounds` excludes the right and bottom edges. No files are created.
 
-### Снимки модели
+### Model snapshots
 
-`model_snapshot` сохраняет точную копию указанного исходника GeckoLib, Java или BBModel и выбранных ресурсов. Открывать Blockbench не требуется.
+`model_snapshot` saves an exact copy of a GeckoLib, Java or BBModel source and selected assets without opening Blockbench.
 
 ```python
 with Blockbench("workspace") as bb:
@@ -232,39 +232,39 @@ with Blockbench("workspace") as bb:
     bb.call("model_snapshot", mode="restore", source="snapshots/engine_01", out="recovered/engine")
 ```
 
-Снимок и восстановленная копия создаются только в новых папках. `manifest.json` хранит роли, стандартные имена, размеры и SHA-256. При проверке сервер сверяет состав папки, типы и содержимое файлов. Лишние файлы, подкаталоги и символьные ссылки запрещены. Пределы составляют 32 МиБ на ресурс, 96 МиБ суммарно и 16 КиБ на манифест.
+Snapshots and restored copies require new directories. `manifest.json` records roles, standard names, sizes and SHA-256 checksums. Verification checks directory contents, file types and data. Extra files, subdirectories and symlinks are prohibited. Limits are 32 MiB per asset, 96 MiB total and 16 KiB for the manifest.
 
-В копию попадают только переданные файлы. Внешние ссылки внутри Java JSON и BBModel сохраняются без загрузки связанных файлов. При передаче проекта другому человеку учитывай, что исходный BBModel может содержать локальные пути. Контрольные суммы помогают обнаружить повреждение данных. Авторство снимка они не подтверждают.
+Only supplied files are copied. External references in Java JSON and BBModel remain intact without fetching linked files. Before sharing, remember that the original BBModel may contain local paths. Checksums detect corruption but cannot establish authorship.
 
-### Связи и замыкание анимации
+### Animation constraints and loop closure
 
-`motion_check` измеряет расстояния между точками, перемещения между соседними позами и расхождение начала с концом выбранного отрезка. Проверка радиуса внутренней рамки Copper Orbit выглядит так
+`motion_check` measures distances between points, movement between successive poses and the difference between the start and end of a selected interval. This example checks the inner frame radius in Copper Orbit.
 
 ```sh
 ./bin/blockbench_mcp --workspace workspace call motion_check '{"source":"copper_orbit/native/model.geo.json","animations":"copper_orbit/native/model.animation.json","animation":"orbit","samples":33,"points":[{"bone":"inner"},{"bone":"inner","cube":0}],"pairs":[{"a":0,"b":1,"distance":5.629165}],"max_step":1,"loop_tolerance":0.001}'
 ```
 
-Точка `{"bone":"inner"}` соответствует центру вращения кости. При добавлении `cube` выбирается центр куба по номеру с нуля в этой кости. Смещение `offset` задаётся по локальным осям куба от −0,5 до 0,5 в долях длины ребра. Например, `[0,0,0.5]` попадает на центр положительной грани Z. Для неподвижного ориентира используй `{"position":[0,8,0]}`.
+`{"bone":"inner"}` selects the bone pivot. Add `cube` to select a cube center by its zero-based index within the bone. Specify `offset` along local cube axes as fractions of edge length from −0.5 to 0.5. For example, `[0,0,0.5]` selects the center of the positive Z face. Use `{"position":[0,8,0]}` for a fixed reference.
 
-В `pairs` укажи индексы точек `a` и `b`, ожидаемую длину `distance` и `tolerance`. По умолчанию проверяется совпадение с допуском 0,001. Пороги `max_step` и `loop_tolerance` включают предупреждения о скачках и замыкании. В результате `pairs[].worst_time` показывает время наибольшего отклонения, а `points[].step_start` и `step_end` задают интервал самого большого шага.
+In `pairs`, supply point indices `a` and `b`, expected `distance` and `tolerance`. The default checks for coincidence within 0.001. Set `max_step` and `loop_tolerance` to flag jumps and loop mismatches. `pairs[].worst_time` reports the time of greatest deviation. `points[].step_start` and `step_end` mark the largest step.
 
-По умолчанию проверяются 33 позы от нуля до конца клипа. Можно взять 2–960 равномерных отсчётов через `samples` или задать строго возрастающие `times` в секундах. Для короткого удара добавь отсчёты вокруг него. Замыкание сравнивает первую и последнюю выбранные позы. В BBModel указывай имя встроенной анимации без файла `animations`.
+By default, the check samples 33 poses from zero through the end of the clip. Use `samples` for 2–960 equally spaced poses or provide strictly increasing `times` in seconds. Add samples around brief impacts. Loop closure compares the first and last selected poses. For BBModel, specify the embedded animation name and omit the `animations` file.
 
-### Пересечения, мерцание граней и зазоры
+### Intersections, z-fighting and gaps
 
-`collision_check` проверяет кубы GeckoLib, Java и BBModel без запуска редактора. Пример для встроенной модели
+`collision_check` inspects GeckoLib, Java and BBModel cubes without opening the editor. Try it on the included model.
 
 ```sh
 ./bin/blockbench_mcp --workspace workspace call collision_check '{"source":"copper_orbit/native/model.geo.json","gap":0.05,"limit":8}'
 ```
 
-`intersections` считает пары объёмных деталей с проникновением глубже `tolerance` (0,00001 по умолчанию). `z_fighting` считает пары сонаправленных видимых граней с общей площадью и отступом до `coplanar` (0,001). Стык противоположных граней безопасен. `gaps` считает малые положительные расстояния до `gap` (0,05). Чтобы исключить зазоры, задай `gap=0`. Расстояния измеряются в мировых единицах. Видимость определяется по описанию грани, без чтения альфа-канала атласа. Намеренное наложение деталей тоже попадает в отчёт.
+`intersections` counts pairs of solid parts penetrating beyond `tolerance` (default 0.00001). `z_fighting` counts overlapping visible faces pointing in the same direction and separated by at most `coplanar` (0.001). Contact between opposing faces is safe. `gaps` counts positive distances up to `gap` (0.05). Set `gap=0` to skip gaps. Distances use world units. Visibility follows face definitions without sampling atlas alpha. Intentional overlaps also appear in the report.
 
-Для анимации GeckoLib передай путь `animations` и имя `animation`, для BBModel достаточно имени встроенного клипа. Укажи `time` или список `times` из 1–960 значений в секундах. Счётчики суммируются по выбранным позам. Чтобы проверить только нужный узел, перечисли в `bones` имена костей с собственными кубами. `limit` от 1 до 100 ограничивает число примеров. Если проверка превышает 10 секунд, два миллиона преобразований кубов или два миллиона пар кандидатов, раздели её на меньшие выборки.
+For GeckoLib, pass the `animations` path and `animation` name. BBModel needs only the embedded clip name. Specify `time` or 1–960 `times` in seconds. Counts accumulate across poses. To narrow the check, list the direct owners of the cubes in `bones`. Set `limit` to 1–100 examples. Split checks into smaller batches if they exceed 10 seconds, two million cube transforms or two million candidate pairs.
 
-### Форма коллизии
+### Collision shapes
 
-`collision_shape` заполняет трёхмерную сетку по модели и возвращает результат без записи файла. Пример для корпуса с полостью и отдельной тягой
+`collision_shape` fills a 3D grid from a model and returns it without writing a file. This example shows a hollow housing with a separate connecting rod.
 
 ```python
 import base64
@@ -278,44 +278,44 @@ index = (10 * height + 16) * width + 16
 occupied = bool(bits[index // 8] & (1 << (index % 8)))
 ```
 
-В `source` можно передать Java, GeckoLib или BBModel с кубами. Параметр `bones` оставляет непосредственных владельцев кубов. Для плоских стёкол укажи `sheet_thickness=1`. Сетка проверяет центры ячеек, поэтому тонкая поверхность без толщины может исчезнуть. Для замкнутой полигональной модели Free BBModel задай `mesh=True`. Инструмент сохраняет отверстия и полости, если их размеры больше шага сетки. Для анимированной модели можно выбрать `animation` и `time`, для GeckoLib добавь путь `animations`.
+Supply a Java, GeckoLib or BBModel cube model in `source`. Filter by direct cube owners with `bones`. For flat glass, use `sheet_thickness=1`. The grid tests cell centers, so surfaces with no thickness can disappear. For a closed Free BBModel mesh, set `mesh=True`. Holes and cavities larger than the grid spacing survive. Select `animation` and `time` for animated models and add the `animations` path for GeckoLib.
 
-Входные `origin` и `size` заданы в единицах модели. Плотность от 1 до 4 определяет число ячеек на единицу, максимум 2 097 152 ячейки на запрос. На выходе `size` содержит размеры в ячейках, `filled` показывает число занятых ячеек. Биты идут от младших к старшим, быстрее всего меняется X, затем Y и Z. Для цепей можно добавить массив `capsules` с концами `from`, `to` и радиусом `radius`. При отсутствии `to` получается шар, а `inner` задаёт радиус внутренней полости.
+Input `origin` and `size` use model units. Density ranges from 1 to 4 cells per unit, with a maximum of 2,097,152 cells per request. Output `size` gives dimensions in cells and `filled` counts occupied cells. Bits run from least to most significant, with X varying fastest, followed by Y and Z. For chains, add `capsules` with endpoints `from` and `to` and a `radius`. Omit `to` for a sphere. Set `inner` for a hollow interior of that radius.
 
-## Подключение Blockbench
+## Connect Blockbench
 
-1. Перетащи [plugin/blockbench_mcp.js](../plugin/blockbench_mcp.js) в окно настольного Blockbench или открой «Файл → Плагины → Загрузить плагин из файла». Сохрани имя и расположение файла. Blockbench использует этот путь при следующем запуске.
-2. Подтверди доступ плагина к папке `bb_mcp` в профиле Blockbench и модулю `net`. Транспорт работает локально через Unix-сокет. Для открытия проекта Copper Orbit в исходном формате включи также GeckoLib Animation Utils.
-3. Проверь связь и создай собственную копию демо через Python 3.10+.
+1. Drag [plugin/blockbench_mcp.js](../plugin/blockbench_mcp.js) into Blockbench Desktop or select **File → Plugins → Load Plugin from File**. Keep the file name and location unchanged. Blockbench uses this path on subsequent launches.
+2. Allow access to the `bb_mcp` directory in the Blockbench profile and the `net` module. The connection uses a local Unix socket. Enable GeckoLib Animation Utils to open Copper Orbit in its original format.
+3. Check the connection and create your own copy of the demo with Python 3.10+.
 
 ```sh
 ./bin/blockbench_mcp --workspace workspace call status '{}'
 python3 scripts/examples/copper_orbit.py my_orbit
 ```
 
-При успешном подключении `connected` равен `true`. Скрипт создаст новую вкладку и сохранит `workspace/my_orbit` с двумя кадрами, BBModel, геометрией, анимацией и текстурой. При повторном запуске укажи свободное имя. Остановить связь можно в меню «Инструменты → Blockbench MCP · Подключить / отключить».
+A successful connection returns `connected=true`. The script opens a new tab and saves two frames, a BBModel, geometry, animation and texture in `workspace/my_orbit`. Choose an unused name for subsequent runs. To disconnect, select **Tools → Blockbench MCP · Connect / Disconnect**.
 
-Проверено в Blockbench Desktop 5.1.3 под Linux, включая Flatpak. Минимальная версия, объявленная плагином, — 5.1.0. Для веб-редактора и Windows транспорт не реализован. Без плагина GeckoLib для новой геометрии используется Bedrock. Для открытия `.bbmodel` нужен формат, указанный внутри проекта.
+Tested with Blockbench Desktop 5.1.3 on Linux, including Flatpak. The plugin declares 5.1.0 as its minimum version. The transport does not support Windows or the web editor. Without the GeckoLib plugin, new geometry defaults to Bedrock. Opening a `.bbmodel` requires support for its declared format.
 
 ## Codex
 
-Проверить существующую регистрацию можно командой `codex mcp get blockbench --json`. Если записи ещё нет, добавь сервер один раз, находясь в корне проекта.
+Check for an existing registration with `codex mcp get blockbench --json`. If none exists, add the server once from the repository root.
 
 ```sh
 codex mcp add blockbench -- "$PWD/bin/blockbench_mcp" --workspace "$PWD/workspace"
 ```
 
-Сервер уже содержит [pixel_art_converter_v4.py](../scripts/pixel_art_converter_v4.py). Если в старой регистрации остался `--converter` с путём к внешнему скрипту, удали эту пару аргументов для перехода на встроенную версию. При переносе папки обнови абсолютные пути в настройках клиента. После изменения регистрации открой новый сеанс Codex. Сервер запускается самим клиентом по stdio. Отдельная фоновая служба не нужна.
+The server bundles [pixel_art_converter_v4.py](../scripts/pixel_art_converter_v4.py). To switch from an older external converter, remove `--converter` and its path from the registration. Update absolute paths in the client settings if you move the directory. Start a new Codex session after changing the registration. The client launches the server over stdio without a separate background service.
 
-Пример запроса к Codex после загрузки плагина
+After loading the plugin, try this prompt in Codex.
 
-> Открой copper_orbit/project/model.bbmodel в новой вкладке через blockbench. Проверь UV. Покажи в одном ракурсе исходный кадр и кадр orbit на 0,5 секунды. Не меняй модель.
+> Use blockbench to open copper_orbit/project/model.bbmodel in a new tab. Check the UVs. Show the original pose and the orbit clip at 0.5 seconds from the same angle. Leave the model unchanged.
 
-При нескольких открытых окнах вызови `status` и выбери номер `instance`. Для сценария можно использовать `python3 scripts/examples/copper_orbit.py another_orbit --instance 12345`, подставив номер своего окна. В CLI путь `--socket /путь/к/номеру.sock` выбирает экземпляр напрямую.
+If several windows are open, call `status` and select an `instance` number. For scripts, replace 12345 in `python3 scripts/examples/copper_orbit.py another_orbit --instance 12345` with your window number. For the CLI, select a window directly with `--socket /path/to/number.sock`.
 
-## Поиск и скачивание плагинов
+## Find and download plugins
 
-Для поиска в [официальном каталоге Blockbench](https://github.com/JannisX11/blockbench-plugins) нужен `curl` с HTTPS. Сам редактор можно оставить закрытым. Просмотр установленных плагинов работает локально.
+Searching the [official Blockbench catalog](https://github.com/JannisX11/blockbench-plugins) requires `curl` with HTTPS support. The editor can stay closed. Installed plugins are listed locally.
 
 ```sh
 ./bin/blockbench_mcp --workspace workspace call plugin_list '{"scope":"installed"}'
@@ -324,15 +324,15 @@ codex mcp add blockbench -- "$PWD/bin/blockbench_mcp" --workspace "$PWD/workspac
 ./bin/blockbench_mcp --workspace workspace call plugin_download '{"id":"geckolib","out":"plugins/geckolib"}'
 ```
 
-Для поиска годятся слова из названия, ID, имени автора, описания и тегов. Все слова должны встретиться хотя бы в одном из этих полей. По умолчанию выдаётся 20 строк, `limit` допускает от 1 до 100. Передавай `next_offset` как `offset` следующей страницы, пока он не станет `null`.
+Search by title, ID, author, description or tags. Each word must appear in at least one field. Results default to 20 rows. Set `limit` to 1–100. Pass `next_offset` as the next page’s `offset` until it returns `null`.
 
-Плагин MCP версии 0.7.0 передаёт список из выбранного окна с версиями и состоянием `enabled`. Если уже загрузил прежний локальный файл, нажми **F** в Blockbench и выбери **Reload Plugins**. При нескольких окнах передай `instance` из `status`. Без соединения или со старым плагином сервер может показать частичный список файлов из каталогов профиля. В этом случае `source` равен `profile`, а неизвестное состояние отмечено как `null`.
+MCP plugin 0.7.0 lists plugins from the selected window with versions and `enabled` states. If you loaded an older local file, press **F** in Blockbench and select **Reload Plugins**. With multiple windows, pass `instance` from `status`. Without a connection or with an older plugin, the server may return a partial file list from profile directories. In that case, `source` is `profile` and unknown states are `null`.
 
-Совместимость определяется по типу клиента Desktop и объявленному диапазону версий. Укажи `blockbench_version` или используй подключённое окно. Если данных мало, `compatible` будет `null`. Зависимости перечислены в карточке. Проверяй их отдельно.
+Compatibility depends on the Desktop client type and declared version range. Supply `blockbench_version` or use a connected window. Insufficient information yields `compatible=null`. Check the dependencies listed in the plugin details separately.
 
-Поле `available` показывает, есть ли сам JS в репозитории. При `false` карточка останется в выдаче, а скачивание сообщит об отсутствующем файле. Если GitHub не вернул полный список файлов, значение будет `null`. В этом случае можно попробовать скачать плагин по стандартному пути.
+`available` indicates whether the repository contains the JS file. If `false`, the entry remains visible but downloading reports a missing file. If GitHub returns an incomplete file list, `available` is `null`. You can still try the standard download path.
 
-Каталог хранится в памяти процесса десять минут. Для обновления укажи `refresh=true`. Поисковые слова обрабатываются локально. Сервер получает каталог и файлы из одного коммита официального репозитория. Чтобы скачать именно просмотренную версию, передай `version` и `catalog_revision` из карточки.
+The process caches the catalog in memory for ten minutes. Set `refresh=true` to update it. Search terms are processed locally. The catalog and files come from the same commit in the official repository. Pass `version` and `catalog_revision` from the entry to download the exact version you reviewed.
 
 ```python
 from scripts.blockbench import Blockbench
@@ -344,19 +344,19 @@ with Blockbench() as bb:
     print(result["files"], result["plugin"]["sha256"])
 ```
 
-По умолчанию `plugin_download` создаёт новую папку `plugins/<id>` внутри рабочей папки. В ней лежат `<id>.js` и `metadata.json` с версией, адресом исходника, размером и SHA-256. Существующую папку сервер сохраняет. Чтобы скачать ещё одну копию, выбери другой `out`.
+By default, `plugin_download` creates `plugins/<id>` in the workspace. It contains `<id>.js` and `metadata.json` with the version, source URL, size and SHA-256 checksum. Existing directories stay intact. Choose another `out` for a second copy.
 
-Скачивание не устанавливает и не запускает плагины, в том числе при `--auto-open`. SHA-256 позволяет сравнивать копии файла. Перед установкой проверь источник и запрашиваемые разрешения. В окне **Plugins** выбери **Load Plugin from File** и укажи скачанный JS. Сохрани его имя и расположение. [Справка по плагинам Blockbench](https://blockbench.net/wiki/docs/plugin/) описывает требования к имени файла.
+Downloading never installs or runs plugins, even with `--auto-open`. Use SHA-256 to compare copies. Review the source and requested permissions before installation. In **Plugins**, choose **Load Plugin from File** and select the downloaded JS. Keep its name and location. The [Blockbench plugin guide](https://blockbench.net/wiki/docs/plugin/) describes filename requirements.
 
-## Автооткрытие модели
+## Open models automatically
 
-Добавь `--auto-open` перед командой `call` или `serve`. В настройках клиента MCP этот флаг можно добавить в список аргументов запуска. В обычной сборке он выключен. Проверить его состояние можно в `status.auto_open`.
+Add `--auto-open` before `call` or `serve`, or include it in your MCP client’s launch arguments. It defaults to off. Check `status.auto_open` for the current setting.
 
 ```sh
 ./bin/blockbench_mcp --workspace workspace --auto-open call uv_pack '{"source":"copper_orbit/native/model.geo.json","texture":"copper_orbit/native/texture.png","animations":"copper_orbit/native/model.animation.json","density":2,"out":"orbit_preview","preview":false}'
 ```
 
-Флаг действует на `model_save`, `mesh_build`, `project_copy` и `uv_pack`. Поле `auto_open` конкретного вызова имеет приоритет. Например, передай `false` для промежуточного результата. У `model_read` и `export` открытие включается только явным `auto_open=true`. Проверки UV, отдельные PNG и JSON анимаций вкладок не создают.
+The flag applies to `model_save`, `mesh_build`, `project_copy` and `uv_pack`. Per-call `auto_open` takes precedence. For example, pass `false` for intermediate results. Both `model_read` and `export` require explicit `auto_open=true`. UV checks, standalone PNGs and animation JSON files do not open tabs.
 
 ```python
 from scripts.blockbench import Blockbench
@@ -368,29 +368,29 @@ with Blockbench(auto_open=True) as bb:
         print(bb.live("scene", detail="summary"))
 ```
 
-Плагин 0.6.0 запоминает исходный путь при импорте. При повторном запросе он выбирает существующую вкладку с сохранением несохранённых правок. Если нужен свежий импорт с диска в отдельной вкладке, используй `project_open`. Для нескольких окон передай `instance` из `status`.
+Plugin 0.6.0 remembers the source path on import. Repeated requests select the existing tab and preserve unsaved changes. Use `project_open` to reimport from disk in a new tab. For multiple windows, pass `instance` from `status`.
 
-Из папки результата сервер берёт геометрию, `texture.png` и `model.animation.json`. Для светящейся модели используются `base.png` и `emission.png`. Для `name.geo.json` рядом ищутся `name.png`, `name_light.png` и `name.animation.json`. При чтении и сохранении можно указать свои пути через `texture`, `emission` и `animations`. В BBModel используются встроенные ресурсы.
+The server loads geometry, `texture.png` and `model.animation.json` from the output directory. Emissive models use `base.png` and `emission.png`. For `name.geo.json`, it looks for adjacent `name.png`, `name_light.png` and `name.animation.json` files. Override paths on read or save with `texture`, `emission` and `animations`. BBModel uses embedded assets.
 
-| `auto_open.status` | Результат |
+| `auto_open.status` | Result |
 | --- | --- |
-| `opened` или `reused` | Плагин подтвердил создание или выбор вкладки. Сводка находится в `editor`. Клиент Python запоминает её для `bb.live`. |
-| `launched` | При отсутствии подключения сервер передал путь к файлу команде `blockbench` или Flatpak. Это подтверждает только запуск. Для автоматической привязки отдельных PNG и клипов нужен подключённый плагин. |
-| `skipped` | Отдельный файл анимации требует геометрии. |
-| `failed` | Причина находится в `auto_open.error`. Файлы операции уже сохранены. Для повторной попытки открой созданную модель через `model_read` с `auto_open=true`. |
+| `opened` or `reused` | The plugin confirmed that it opened or selected a tab. The `editor` field contains a summary that the Python client retains for `bb.live`. |
+| `launched` | With no active connection, the server passed the path to `blockbench` or Flatpak. This confirms launch only. Automatically attaching separate PNGs and clips requires a connected plugin. |
+| `skipped` | A standalone animation file requires geometry. |
+| `failed` | See `auto_open.error` for the cause. Output files have already been saved. Retry with `model_read` and `auto_open=true` on the saved model. |
 
-При явном `--socket` или `instance` сервер не запускает другое окно. В состоянии `failed` или `launched` Python снимает привязку к прежнему проекту, чтобы следующая правка случайно не затронула другую модель.
+With an explicit `--socket` or `instance`, the server never launches another window. On `failed` or `launched`, Python clears its previous project binding to prevent accidental edits to another model.
 
-## Code Mode на Python
+## Code Mode in Python
 
-[Code Mode](https://blog.cloudflare.com/code-mode/) позволяет описать последовательность действий программой. В этом проекте [клиент на Python](../scripts/blockbench.py) запускает Rust-сервер один раз на блок `with`. Локальный сценарий обрабатывает промежуточные данные, создаёт операции и передаёт их по MCP. В плагине нет исполнения произвольного кода из запроса. Для клиента достаточно стандартной библиотеки Python 3.10+.
+[Code Mode](https://blog.cloudflare.com/code-mode/) lets you express a sequence of actions as a program. The [Python client](../scripts/blockbench.py) starts one Rust server per `with` block. The local script processes intermediate data, builds operations and sends them over MCP. The plugin does not execute arbitrary code from requests. The client requires only the Python 3.10+ standard library.
 
 ```python
 from scripts.blockbench import Blockbench
 
 with Blockbench() as bb:
     state = bb.open_project(name="sample", format="geckolib", width=16, height=16)
-    with bb.batch("Стойки") as add:
+    with bb.batch("Posts") as add:
         add({"op": "group", "name": "frame"})
         for i, x in enumerate((-4, 3)):
             add({
@@ -404,15 +404,15 @@ with Blockbench() as bb:
     bb.export("sample/project", "bbmodel")
 ```
 
-Полный сценарий с орбитой, повёрнутыми UV и рисунком из палитры находится в [scripts/examples/copper_orbit.py](../scripts/examples/copper_orbit.py). Блок `bb.batch` объединяет изменение элементов в один шаг Undo. Исключение внутри блока не отправляет накопленный пакет. Рисование отдельным вызовом `paint` создаёт собственный шаг Undo.
+See [scripts/examples/copper_orbit.py](../scripts/examples/copper_orbit.py) for the full orbit example with rotated UVs and palette painting. A `bb.batch` block groups element edits into one Undo step. If the block raises an exception, the client discards the pending batch. A separate `paint` call creates its own Undo step.
 
-`bb.attach()` привязывается к текущей вкладке. `bb.live(...)` запоминает её UUID и ревизию. При конфликте проверь `bb.live("scene", detail="full")` или заново выбери активную вкладку через `attach`. Проверь изменения перед повторной отправкой. Прямой вызов `bb.call(...)` подходит для работы с локальными файлами и запросов с явно заданными параметрами.
+`bb.attach()` binds to the active tab. `bb.live(...)` tracks its UUID and revision. On conflicts, inspect `bb.live("scene", detail="full")` or reselect the active tab with `attach`. Review changes before retrying. Use `bb.call(...)` for local files and requests with explicit parameters.
 
-Переменные окружения клиента — `BB_BIN` для исполняемого файла, `BB_WORKSPACE` для рабочей папки, `BB_SOCKET` для адреса окна и `BB_CONVERTER` для внешнего конвертера. Без настроек клиент ищет сервер в `target/release`, `bin` и `target/debug` по порядку. Рабочая папка по умолчанию для Python — `workspace` внутри проекта. Команда CLI без `--workspace` использует текущую директорию.
+Client environment variables include `BB_BIN` for the executable, `BB_WORKSPACE` for the working directory, `BB_SOCKET` for the window socket and `BB_CONVERTER` for an external converter. By default, the client searches `target/release`, `bin` and `target/debug` in that order. Python defaults to the project’s `workspace` directory. The CLI uses the current directory unless you specify `--workspace`.
 
-## Варианты одной модели Minecraft Java
+## Minecraft Java model variants
 
-Сохрани геометрию в `assets/example/models/block/frame.json`, а для варианта выбери родителя и подмени текстуру. Если у исходной модели грани ссылаются на `#0`, достаточно заменить значение `0` в `textures`.
+Save the geometry in `assets/example/models/block/frame.json`, select it as the variant’s parent and override the texture. If the original faces reference `#0`, simply replace the `0` entry in `textures`.
 
 ```python
 from scripts.blockbench import Blockbench
@@ -425,32 +425,32 @@ with Blockbench() as bb:
     print(len(resolved["model"]["elements"]))
 ```
 
-Обычный `model_read` возвращает содержимое файла. При `resolve_parent=true` сервер идёт от варианта до первого массива `elements`. Слоты текстур и положения камеры в `display` объединяются по ключам, дочерние значения имеют приоритет. Исходные файлы сохраняются без изменений.
+By default, `model_read` returns the file contents. With `resolve_parent=true`, the server follows the parent chain to the first `elements` array. It merges texture slots and `display` camera positions by key, giving child values priority. Source files remain unchanged.
 
-При передаче пути `source` инструменты `uv_check`, `uv_pack` и `project_open` находят геометрию автоматически. PNG для проверки цвета или редактора укажи в `texture`. Цепочка должна находиться в том же дереве `assets/<namespace>/models` рабочей папки. Родитель без пространства имён ищется в `minecraft`. Сервер не загружает модели из JAR игры или сети. Поддерживается до 16 родительских файлов.
+When given a `source` path, `uv_check`, `uv_pack` and `project_open` resolve geometry automatically. Pass the PNG in `texture` for color checks or editor use. Keep the chain within the workspace’s `assets/<namespace>/models` tree. Unqualified parents default to `minecraft`. The server reads up to 16 parent files locally without fetching models from the game JAR or the network.
 
-## Практика с текстурами
+## Working with textures
 
-### Сравнить разрешения и исправить пиксели
+### Compare resolutions and edit pixels
 
-С версии 0.5.0 `pixel_convert` запускает встроенную в бинарный файл копию [конвертера](../scripts/pixel_art_converter_v4.py). Нужны Python 3 и доступный в изолированном режиме Pillow с `Image.Resampling`. NumPy ускоряет расчёт метрик и необязателен. Проверить зависимости можно первой командой. Для второй положи выровненный PNG в `workspace/aligned.png`.
+Since 0.5.0, `pixel_convert` runs a [converter](../scripts/pixel_art_converter_v4.py) embedded in the binary. It requires Python 3 and Pillow with `Image.Resampling` available in isolated mode. Optional NumPy speeds up metric calculations. Run the first command to check dependencies. For the second, place an aligned PNG at `workspace/aligned.png`.
 
 ```sh
 python3 -I -c 'from PIL.Image import Resampling'
 ./bin/blockbench_mcp --workspace workspace call pixel_convert '{"source":"aligned.png","out":"variants","sizes":[80,48,27],"filter":"nearest","colors":48,"preview":false}'
 ```
 
-В `workspace/variants` появятся PNG и `report.json`. Размер задаёт длинную сторону, пропорции сохраняются. Поддерживаются от одного до шести размеров. Для полупрозрачности укажи `preserve_alpha=true`. Чтобы сравнить nearest и adaptive, выбери второй фильтр и другую папку. Сравни тонкие элементы, углы и цветовые переходы на модели. Отчёт измеряет отличие от исходной картинки, художественные решения остаются за автором.
+The converter writes PNGs and `report.json` to `workspace/variants`. Supply one to six sizes for the longer side. The aspect ratio stays fixed. Use `preserve_alpha=true` for partial transparency. To compare nearest and adaptive filtering, run the other filter in a new directory. Inspect thin details, corners and color transitions on the model. The report measures differences from the original image. Artistic choices are up to you.
 
-В `status` поле `converter_source` показывает `bundled` для встроенного скрипта и `external` для явно заданного. Для проверки другой доверенной версии передай `--converter /полный/путь/к/скрипту.py` перед `call` или `serve`. В Python-клиенте доступен `BB_CONVERTER`. Чтобы встроить изменения в `scripts/pixel_art_converter_v4.py`, пересобери сервер и обнови файл в `bin`. Для прямого запуска и автоматического подбора размеров изучи `python3 scripts/pixel_art_converter_v4.py --help`.
+In `status`, `converter_source` is `bundled` for the embedded script or `external` for an explicit override. To test a trusted alternative, pass `--converter /absolute/path/to/script.py` before `call` or `serve`. The Python client accepts `BB_CONVERTER`. After editing `scripts/pixel_art_converter_v4.py`, rebuild the server and update the executable in `bin`. Run `python3 scripts/pixel_art_converter_v4.py --help` for direct use and automatic size selection.
 
 ```sh
 ./bin/blockbench_mcp --workspace workspace call texture '{"source":"variants/texture_27x27.png","out":"corrected.png","operations":[{"op":"pixel","x":4,"y":3,"color":"756c84"},{"op":"stamp","x":5,"y":3,"rows":["aba","c.c"],"palette":{"a":"3c344e","b":"857a95","c":"2c2639"}}],"preview":false}'
 ```
 
-Цвет задаётся как `RRGGBB` или `RRGGBBAA`, допустим префикс `#`. Координаты отсчитываются от нуля сверху слева. Точка в штампе пропускает ячейку, если в палитре ей не назначен цвет. Операции `fill`, `replace`, `rect`, `line`, `pixel` и `stamp` применяются по порядку. Для уже размеченного атласа масштабируй участки с учётом их UV. Уменьшение всего PNG может сместить границы тонких полосок.
+Use `RRGGBB` or `RRGGBBAA` with an optional `#` prefix. Coordinates start at zero in the top-left corner. A dot in a stamp skips the cell unless the palette assigns it a color. The server applies `fill`, `replace`, `rect`, `line`, `pixel` and `stamp` in order. When resizing an existing atlas, scale individual regions according to their UVs. Shrinking the entire PNG can shift thin strip boundaries.
 
-### Рисовать в координатах грани
+### Paint in face coordinates
 
 ```python
 from scripts.blockbench import Blockbench
@@ -464,55 +464,55 @@ with Blockbench() as bb:
         bb.paint([{"op": "pixel", "x": 3, "y": 3, "color": "fcffbd"}], face=face)
 ```
 
-Если на один участок атласа ссылаются несколько граней, `shared` показывает число остальных пересекающихся граней. В примере все шесть сторон кристалла используют общий узор. Для намеренной общей правки передай `allow_shared=True`. Для разделения областей используй `uv_pack` и открой полученную копию. Превью показывает только выбранную грань с учётом её поворота и зеркальных осей. Параметр `out` записывает полный PNG. Для связанной с диском или многослойной текстуры работай со встроенной плоской копией.
+When several faces share an atlas region, `shared` counts the other overlapping faces. All six crystal faces in this example share a pattern. Pass `allow_shared=True` to edit them together. To separate regions, run `uv_pack` and open the resulting copy. The preview shows only the selected face with rotation and mirroring applied. `out` saves the full PNG. For linked or layered textures, work on a flattened embedded copy.
 
-### Осмотреть стык деталей без редактора
+### Inspect seams without opening the editor
 
-Команда `uv_preview` рисует в PNG кубы одной кости из файла GeckoLib. Для сравнения двух атласов оставь одинаковые параметры камеры и укажи разные выходные файлы. [Пример с костью outer](media/uv_preview.png) получен этой командой.
+`uv_preview` renders the cubes of one GeckoLib bone to PNG. To compare two atlases, keep the camera settings identical and choose separate output files. This command produced the [outer bone preview](media/uv_preview.png).
 
 ```sh
 ./bin/blockbench_mcp --workspace workspace call uv_preview '{"source":"copper_orbit/native/model.geo.json","bone":"outer","texture":"copper_orbit/native/texture.png","size":384,"yaw":32,"pitch":27,"out":"frame_preview.png","preview":false}'
 ```
 
-Ортографическая камера по умолчанию смотрит на южную грань. Угол `yaw=90` показывает восток, `pitch=90` показывает верх. Укажи `center=[x,y,z]` в локальных координатах Blockbench и `span` в единицах модели или оставь автоматическое кадрирование. Сторона PNG задаётся через `size` от 64 до 1536 пикселей. Фон `background` принимает RGB или RGBA в шестнадцатеричной записи.
+The orthographic camera faces south by default. Use `yaw=90` for the east face or `pitch=90` for the top. Set `center=[x,y,z]` in local Blockbench coordinates and `span` in model units or use automatic framing. Set `size` to 64–1536 pixels per side. `background` accepts hexadecimal RGB or RGBA.
 
-В кадр входят только собственные кубы выбранной кости с их поворотами и `inflate`. Повороты костей, дочерние группы и клипы не применяются. Цвет каждой грани получает постоянное затенение. Пиксели с альфой ниже 128 пропускаются, остальные непрозрачны. Для эффекта свечения используй совмещённую карту просмотра. Инструмент работает без плагина и никогда не запускает редактор.
+The preview includes only the selected bone’s own cubes with their rotations and `inflate` values. It ignores bone rotations, child groups and clips. Each face has constant shading. Pixels with alpha below 128 are discarded and the rest appear opaque. For glow, use the combined preview map. This tool runs without the plugin and never starts the editor.
 
-### Проверить и перепаковать UV без редактора
+### Check and repack UVs offline
 
 ```sh
 ./bin/blockbench_mcp --workspace workspace call uv_check '{"source":"copper_orbit/native/model.geo.json","texture":"copper_orbit/native/texture.png","limit":8}'
 ./bin/blockbench_mcp --workspace workspace call uv_pack '{"source":"copper_orbit/native/model.geo.json","texture":"copper_orbit/native/texture.png","animations":"copper_orbit/native/model.animation.json","density":2,"padding":1,"out":"packed_orbit","preview":false}'
 ```
 
-- `stretched` считает грани с разной плотностью пикселей по двум осям. `worst_ratio` равен единице при равных плотностях. Относительный допуск `tolerance` по умолчанию 0,02.
-- `out_of_bounds` и `degenerate` показывают выходы за атлас и нулевую площадь. `issues` содержит адреса JSON Pointer для поиска конкретных граней.
-- `checked_edges` и `different_edges` сравнивают сопряжённые грани **одного куба** при наличии PNG. Стык меди и стали может намеренно отличаться. Касания между разными кубами и границы кадров `.png.mcmeta` не анализируются.
-- `density` задаёт пиксели на единицу модели. Для детали толщиной 0,3125 и желаемой шириной в три пикселя это 3 / 0,3125 = 9,6. В JSON передавай `9.6`. Дробные размеры UV сохраняются. Каждый участок получает отдельное место и поля `padding`, поэтому сторона игрового PNG может увеличиться.
-- `match_edges` выключен по умолчанию. Значение `true` согласует цвета вдоль общих рёбер одного куба. Подбирается цвет из тех, что уже есть на стыке. `edge_pixels_changed` показывает число замен до заполнения полей. Этот режим может стереть границы разных материалов или изменить прозрачность. Используй его на однородной поверхности и осмотри копию.
-- Перепаковка создаёт новую папку. Для проекта из редактора клипы переносятся автоматически. Для исходного JSON передай путь `animations`. Без исходного PNG создаётся шахматное поле для проверки пропорций. Для применения результата открой новую геометрию с `texture.png` и при наличии `model.animation.json`.
+- `stretched` counts faces with different pixel densities along the two axes. `worst_ratio` equals 1 for equal densities. Relative `tolerance` defaults to 0.02.
+- `out_of_bounds` and `degenerate` count faces outside the atlas and faces with zero area. `issues` includes JSON Pointer paths to individual faces.
+- With a PNG, `checked_edges` and `different_edges` compare adjacent faces of **the same cube**. A copper and steel seam may differ intentionally. The check excludes contacts between cubes and `.png.mcmeta` frame boundaries.
+- `density` sets pixels per model unit. For a part 0.3125 units thick and a desired width of three pixels, use 3 / 0.3125 = 9.6. Pass `9.6` in JSON. Fractional UV dimensions are preserved. Each region gets separate space and `padding`, which can increase the game PNG dimensions.
+- `match_edges` defaults to off. Set it to `true` to match colors along shared edges of a cube using colors already present at the seam. `edge_pixels_changed` counts replacements before padding. This can erase material boundaries or change transparency. Use it on uniform surfaces and inspect the copy.
+- Repacking creates a new directory. Editor projects transfer clips automatically. For JSON input, supply the `animations` path. Without a source PNG, the server generates a checkerboard to check proportions. Open the new geometry with `texture.png` and, if present, `model.animation.json`.
 
-## Вращение тессеракта и запись клипа
+## Rotate a tesseract and record a clip
 
-Для эффектов из галереи нужны Python 3.10+ и отдельная сборка примера Cargo. Выполни из корня репозитория после сборки сервера.
+The gallery effects require Python 3.10+ and a separate Cargo example. After building the server, run this command from the repository root.
 
 ```sh
 cargo build --release --locked --example effects
 ```
 
-Скрипты принимают JSON аргументом или через stdin. Рабочую папку можно выбрать через `--workspace`. Параметр `"auto_open":true` открывает результат через `model_read`. В Python скрипты учитывают также `Blockbench(auto_open=True)`. С версии 0.21.0 генераторы запускаются только как отдельные примеры и исключены из каталога MCP.
+The scripts accept JSON as an argument or on stdin. Select a directory with `--workspace`. Set `"auto_open":true` to open the result through `model_read`. Python scripts also honor `Blockbench(auto_open=True)`. Since 0.21.0, the generators run as standalone examples outside the MCP catalog.
 
-Скрипт `tesseract.py` строит четырёхмерную проекцию из одной кубической рамки даже при закрытом редакторе. Для записи и измерения поз загрузи плагин версии 0.2.0 или новее.
+`tesseract.py` projects a four-dimensional cube from a single cubic frame with the editor closed. For recording and pose measurements, load plugin 0.2.0 or later.
 
 ```sh
 python3 scripts/effects/tesseract.py '{"source":"copper_orbit/native/model.geo.json","bone":"outer","texture":"copper_orbit/native/texture.png","period":7.68,"steps":96,"depth":3,"out":"hyper_orbit"}'
 ```
 
-В `workspace/hyper_orbit` появятся `model.geo.json`, `model.animation.json` и `texture.png`. Папка должна быть новой. При передаче `model` вместо `source` можно работать с объектом JSON в памяти. Имя `bone` выбирает кость с 8 углами и 12 рёбрами куба. Допустима ещё одна деталь в центре. Нужны кубы с развёрткой по граням, без поворота и раздувания. Поворот родительских костей не переносится. Проверь отчёт UV исходного рисунка и итоговую посадку поперечных рёбер при разных углах.
+The new `workspace/hyper_orbit` directory will contain `model.geo.json`, `model.animation.json` and `texture.png`. Pass `model` instead of `source` to use an in-memory JSON object. Select a `bone` with eight cube corners, twelve edges and an optional center piece. Use cubes with per-face UVs, no rotation and no inflation. Parent bone rotations do not transfer. Check the source UV report and inspect how the crossbars fit at several angles.
 
-`period` задаёт время полного оборота в секундах от 0,25 до 120. Силуэт симметричного каркаса повторяется четыре раза за оборот. `depth` от 2,25 до 8 регулирует перспективу четвёртой координаты. Число шагов `steps` должно делиться на четыре и быть от 32 до 384. Чем больше шагов, тем точнее линейная интерполяция и крупнее игровой JSON.
+Set `period` to 0.25–120 seconds per revolution. A symmetrical frame repeats its silhouette four times per turn. `depth` (2.25–8) controls perspective along the fourth dimension. Choose `steps` from 32 to 384 in multiples of four. More steps improve linear interpolation accuracy and increase the game JSON file size.
 
-Чтобы показать неисправный каркас, задай `breaks` и при необходимости `phase_degrees`. В этом примере одно ребро оборвано, на другом мерцает перемычка. На двадцатом шаге механизм чуть отступает и догоняет цикл.
+Use `breaks` and optionally `phase_degrees` to simulate a damaged frame. In this example, one edge is broken and another has a flickering bridge. At step 20, the mechanism briefly reverses and catches up with the cycle.
 
 ```python
 from scripts.blockbench import Blockbench
@@ -528,12 +528,12 @@ with Blockbench() as bb:
             out="broken_orbit")
 ```
 
-- Номера рёбер уникальны. У сечений это `4 × сечение + сторона` (0–15). Стороны идут по Z−, Z+, Y−, Y+ в координатах GeckoLib. У соединений это `16 + 4 × угол + звено` (16–31), как в имени `hyper_rod_угол_звено`.
-- `start` и `end` задают доли длины от начала локальной оси, `0 < start < end < 1`. Оставь место для двух контактов. Сокращение ребра одновременно обрезает его UV.
-- `cap` и необязательный `bridge` выбирают квадрат на атласе в формате `[u, v, сторона]`. Перемычка получает дочернюю кость `hyper_contact_N` и пульсирует поперёк ребра. Для светящегося материала используй соответствующий участок карты свечения.
-- У `phase_degrees` ровно `steps + 1` значений с равными интервалами времени. Первый угол равен 0°, последний 360°, шаг по модулю до 15°. Поворот и проекция используют одни и те же отсчёты.
+- Edge numbers must be unique. Slice edges use `4 × slice + side` (0–15), with sides ordered Z−, Z+, Y−, Y+ in GeckoLib coordinates. Connectors use `16 + 4 × corner + link` (16–31), matching `hyper_rod_corner_link`.
+- `start` and `end` are fractions of the length measured from the start of the local axis, with `0 < start < end < 1`. Leave room for two contacts. Shortening an edge also crops its UVs.
+- `cap` and the optional `bridge` select a square atlas tile as `[u, v, side]`. The bridge gets a child bone `hyper_contact_N` and pulses across the edge. For emissive material, use the corresponding emission map region.
+- `phase_degrees` requires exactly `steps + 1` equally spaced time samples. Start at 0°, end at 360° and keep each absolute change within 15°. Rotation and projection use the same samples.
 
-Для следующего примера запусти Blockbench с плагином. Для MP4 нужен локальный FFmpeg с libx264. Открой новую вкладку из файлов предыдущего шага и запиши полный оборот.
+For the next example, start Blockbench with the plugin enabled. MP4 requires a local FFmpeg installation with libx264. Open the files from the previous step in a new tab and record a full revolution.
 
 ```python
 from scripts.blockbench import Blockbench
@@ -552,58 +552,58 @@ with Blockbench() as bb:
     print(cubes[0]["world"])
 ```
 
-- За выбор интервала отвечают `start` и `duration` в секундах. Съёмка идёт от начала включительно до конца исключительно. Сервер округляет число кадров до ближайшего целого. Для GIF выбирай частоту с целой задержкой в сотых долях секунды, например 25 или 50. Ограничения составляют 1–50 кадров в секунду, чётную сторону 64–1024, до 480 кадров и 110 миллионов пикселей за вызов.
-- Форматы `gif`, `mp4` и `both` сохраняют ролик, первый кадр `preview.png` и параметры `capture.json`. Фон задаётся шестью шестнадцатеричными цифрами. Значение `margin` показывает наименьшее поле в пикселях. При нуле проверь, попала ли модель целиком в кадр, и увеличь `span` при необходимости.
-- `center` задаётся в координатах сцены Blockbench. `span` задаёт ширину кадра в плоскости цели. Параметр `distance` включает перспективу, без него камера ортографическая. При автоматическом выборе центр и ширина фиксируются по первому кадру.
-- В `playback` и `render_animation` можно передать `overlays=["имя_второго_клипа"]`. Добавляется до восьми клипов по имени или UUID. Протяжённость записи задаёт основной клип. Удобно разнести движение корпуса и вращение по разным костям. У клипов с разными периодами конец записи может не совпадать с общей начальной позой.
-- `scene` с `pose=true` возвращает для каждого куба мировой центр и три вектора сторон. Половина каждого вектора от центра указывает на середину соответствующей грани. Для больших проектов перебирай страницы через `offset` и `limit`.
-- Во время записи оставь активной исходную вкладку и не меняй клипы вручную. После записи плагин восстанавливает состояние таймлайна. Если связь оборвалась, таймер завершит захват через 30 секунд без запросов. При смене вкладки старый проект не активируется принудительно.
+- Set `start` and `duration` in seconds. Capture includes the start and excludes the end. The server rounds the frame count to the nearest integer. For GIFs, choose a rate with a whole number of hundredths of a second per frame, such as 25 or 50 fps. Limits are 1–50 fps, an even side length of 64–1024 pixels, 480 frames and 110 million pixels per call.
+- The `gif`, `mp4` and `both` formats save the video, first frame `preview.png` and settings `capture.json`. Specify the background with six hexadecimal digits. `margin` reports the smallest border in pixels. If zero, check whether the entire model fits and increase `span` if needed.
+- Set `center` in Blockbench scene coordinates. `span` sets the frame width at the target plane. Set `distance` for perspective or omit it for an orthographic camera. Automatic framing locks the center and width to the first frame.
+- Pass `overlays=["second_clip_name"]` to `playback` or `render_animation` for up to eight additional clips by name or UUID. The main clip determines capture length. Consider using different bones for body motion and rotation. With different periods, the final combined pose may differ from the initial pose.
+- With `pose=true`, `scene` returns each cube’s world center and three edge vectors. Adding half a vector to the center gives the corresponding face center. Page through large projects using `offset` and `limit`.
+- Keep the original tab active and avoid manually changing clips during capture. The plugin restores the timeline afterward. If the connection drops, capture ends after 30 seconds without requests. Switching tabs does not force the previous project back into focus.
 
-## Треугольный щит
+## Triangular shield
 
-[Скрипт](../scripts/effects/geodesic_shell.py) после [сборки примеров](#вращение-тессеракта-и-запись-клипа) строит геодезическую сферу GeckoLib с полупрозрачными треугольными панелями. Редактор можно закрыть.
+After [building the example](#rotate-a-tesseract-and-record-a-clip), run the [shield script](../scripts/effects/geodesic_shell.py) to create a GeckoLib geodesic sphere with translucent triangular panels. You can leave the editor closed.
 
 ```sh
 python3 scripts/effects/geodesic_shell.py '{"radius":23.75,"detail":1,"strut":0.36,"center":[0,76,0],"glass":0.052,"color":"9478dc","accent":"acdeff","out":"shield"}'
 ```
 
-- `center` задаёт точку XYZ в координатах GeckoLib. Радиус задаётся в единицах модели от 0,1 до 2048. Толщина ребра `strut` составляет от 0,001 до 0,15 радиуса, по умолчанию 0,018.
-- При `detail=0` получится 20 треугольников, при `detail=1` — 80. Смежные панели делят одно ребро. Параметр `glass` от 0 до 1 задаёт непрозрачность середины панели. При нуле остаются только рёбра и узлы.
-- `color` задаёт цвет стекла и светящихся рёбер, `accent` задаёт акцент узлов. Цвета указываются в RRGGBB.
-- С версии 0.17.0 можно задать матовую рамку отдельно. Например, `"color":"a0a0a0","frame_color":"000000"` даёт серое стекло и чёрные непрозрачные рёбра с такими же узлами. У рамки нет собственного свечения. Цвет зоны удара задаётся независимо через `contact_color`. Если пропустить `frame_color`, рёбра и узлы светятся как прежде.
-- Новая папка содержит `model.geo.json`, карту просмотра `texture.png` и две карты для раздельного рендера — `base.png` и `emission.png`. Проверки UV возвращаются в `report` и `emission_report`.
+- `center` sets XYZ in GeckoLib coordinates. The radius ranges from 0.1 to 2048 model units. `strut` sets the edge thickness to 0.001–0.15 times the radius (default 0.018).
+- `detail=0` generates 20 triangles and `detail=1` generates 80. Adjacent panels share an edge. `glass` (0–1) sets opacity at the panel center. Zero leaves only struts and joints.
+- `color` sets the glass and glowing strut color. `accent` highlights the joints. Use RRGGBB colors.
+- Since 0.17.0, the frame can have a separate matte finish. For example, `"color":"a0a0a0","frame_color":"000000"` produces gray glass with opaque black struts and joints. The frame emits no light. Set the impact color independently with `contact_color`. Omit `frame_color` to retain glowing struts and joints.
+- The new directory contains `model.geo.json`, a combined preview `texture.png` and separate `base.png` and `emission.png` maps. UV checks appear in `report` and `emission_report`.
 
-### Вращение и место удара луча
+### Rotation and beam contact
 
 ```sh
 python3 scripts/effects/geodesic_shell.py '{"radius":23.75,"detail":1,"strut":0.36,"center":[0,76,0],"glass":0.052,"color":"9478dc","accent":"acdeff","spin_period":15.36,"spin_tilt":27,"contact_angle":36,"contact_color":"8231ed","out":"rotating_shield"}'
 ```
 
-Для вращения укажи `spin_period` от 0,1 до 600 секунд. В папке появится `model.animation.json`. Анимация `shield_spin` поворачивает рёбра, стекло и узлы на один полный оборот за указанный период. По умолчанию ось вертикальна. Добавь `spin_tilt` от 0 до 60 градусов, чтобы ось описывала восьмёрку. В примере за 15,36 секунды щит отклоняется вперёд и назад до 27°, в стороны до 18°. Кость `shield` наклоняет ось, а `shield_rotor` поворачивает оболочку вокруг неё.
+Set `spin_period` to 0.1–600 seconds to generate `model.animation.json`. The `shield_spin` animation rotates the struts, glass and joints once per period. The axis defaults to vertical. Set `spin_tilt` to 0–60 degrees for a figure-eight path. Over 15.36 seconds, the example tilts up to 27° forward and backward and 18° sideways. The `shield` bone tilts the axis and `shield_rotor` spins the shell around it.
 
-Чтобы добавить место контакта, укажи угловой радиус `contact_angle` от 5° до 60°. Цвет `contact_color` по умолчанию совпадает с `color`. Кость `shield_contact` лежит на оси +Z и сохраняет положение при вращении сферы. В исходной модели она показана раскрытой. Для нескольких лучей скопируй эту кость под соответствующие группы излучателей и поворачивай группы относительно центра сферы. Чтобы развернуть дугу, увеличивай масштаб по X и Y от 0,001 до 1, а по Z используй квадрат этого значения с нижней границей 0,001.
+For a contact patch, specify an angular radius of 5°–60° with `contact_angle`. `contact_color` defaults to `color`. The `shield_contact` bone sits on the +Z axis and stays fixed as the sphere spins. The original model shows it fully expanded. For several beams, copy the bone under each emitter group and rotate the groups around the sphere center. To expand the arc, scale X and Y from 0.001 to 1. Use the square of that value for Z, with a minimum of 0.001.
 
-Вращение и место контакта независимы. Вращение сохраняет исходные карты. При добавлении места контакта атлас увеличивается с 128×64 до 128×384, координаты исходных элементов остаются прежними.
+Rotation and contact are independent. Rotation preserves the original maps. Adding a contact patch expands the atlas from 128 × 64 to 128 × 384 while keeping existing element coordinates.
 
-Плагин 0.10.0 при съёмке с одним атласом записывает глубину только непрозрачных участков перед добавлением света. Сквозь стекло видно светящееся ядро. При съёмке больших моделей в перспективе плоскости отсечения выбираются по размеру сцены.
+During single-atlas capture, plugin 0.10.0 writes depth only for opaque areas before adding light. The glowing core remains visible through glass. For large models in perspective, clipping planes adapt to scene size.
 
-## Свечение в модели
+## Add glow to a model
 
-После [генерации тессеракта](#вращение-тессеракта-и-запись-клипа) в `hyper_orbit` запусти команду в корне проекта. Для этого шага редактор можно закрыть.
+After [generating the tesseract](#rotate-a-tesseract-and-record-a-clip) in `hyper_orbit`, run this command from the project root. The editor can stay closed.
 
 ```sh
 python3 scripts/effects/glow.py '{"source":"hyper_orbit/model.geo.json","texture":"hyper_orbit/texture.png","animations":"hyper_orbit/model.animation.json","bone":"outer","animation":"tesseract_rotate","radius":6,"sparks":6,"edges":true,"color":"148aff","accent":"56ffe7","gain":0.93,"out":"luminous"}'
 ```
 
-В `workspace/luminous` появятся геометрия, клипы и три PNG. Исходная текстура остаётся в верхнем левом углу атласа. Отчёты `report` и `emission_report` отдельно проверяют UV и стыки основы и свечения.
+The `workspace/luminous` directory will contain geometry, clips and three PNGs. The original texture remains in the top-left corner of the atlas. `report` and `emission_report` check UVs and seams separately for the base and emission maps.
 
-| Файл | Как использовать |
+| File | Usage |
 | --- | --- |
-| `base.png` | Рисуй обычную геометрию с отсечением прозрачных пикселей. |
-| `emission.png` | Рисуй ту же позу ещё раз с аддитивным смешиванием RGB, проверкой глубины и без записи глубины. Нужна поддержка со стороны рендерера игры. |
-| `texture.png` | Открой вместе с геометрией и клипами для обычного просмотра или экспорта в BBModel. Объединённая текстура приближённо передаёт цвет и прозрачность. |
+| `base.png` | Render standard geometry with alpha cutout. |
+| `emission.png` | Render the same pose again with additive RGB blending, depth testing enabled and depth writes disabled. The game renderer must support this pass. |
+| `texture.png` | Open alongside geometry and clips for a standard preview or BBModel export. The combined texture approximates color and transparency. |
 
-Для точного совмещения слоёв в снимках MCP загрузи плагин 0.3.0 или новее. Карта `emission` связана с открытой вкладкой и используется только при съёмке. Сохрани обе карты рядом с моделью для следующего сеанса.
+For accurate layer compositing in MCP captures, load plugin 0.3.0 or later. The `emission` map belongs to the open tab and applies only during capture. Keep both maps alongside the model for future sessions.
 
 ```python
 from scripts.blockbench import Blockbench
@@ -617,22 +617,22 @@ with Blockbench() as bb:
                         yaw=27, pitch=14, ambient=0.8, background="100e1a")
 ```
 
-- `bone` задаёт опору, `radius` задаёт размер эффектов в единицах модели. При `edges=true` полосы и ореолы добавляются к подходящим стержням и узлам в поддереве опоры. Новые кости получают префикс `glow_`.
-- `sparks` принимает от 0 до 16. Ноль отключает и внешние искры, и внутренние точки. `pad_y` добавляет кольцо на фиксированной высоте. В `rest` можно передать имя отдельного существующего клипа покоя.
-- Один пиксель исходного PNG должен соответствовать единице UV. Для эффектов справа нужно 96 свободных пикселей в пределах максимальной ширины 2048. `mask` заменяет автоматическую подсветку бликов. Это PNG исходного размера, вклад каждого пикселя равен RGB, умноженному на альфа-канал.
-- При генерации `gain` от 0,05 до 2 задаёт яркость карты. При съёмке `ambient` от 0 до 1 меняет освещение основы, а `gain` от 0 до 2 регулирует вклад уже готовой карты. По умолчанию оба множителя равны 1. Для кадра со свечением фон по умолчанию `100f18`.
+- `bone` selects the anchor and `radius` sets the effect size in model units. With `edges=true`, eligible rods and joints in the anchor subtree receive strips and halos. New bone names start with `glow_`.
+- Set `sparks` to 0–16. Zero disables both outer sparks and inner dots. `pad_y` adds a ring at a fixed height. Use `rest` to name a separate existing idle clip.
+- Each source PNG pixel must correspond to one UV unit. Effects require 96 extra pixels on the right within the maximum width of 2048. Supply a `mask` PNG matching the source dimensions to override automatic highlights. Each pixel contributes RGB multiplied by alpha.
+- During generation, `gain` (0.05–2) sets map brightness. During capture, `ambient` (0–1) controls base lighting and `gain` (0–2) controls the contribution of the generated map. Both capture multipliers default to 1. The default background for emissive captures is `100f18`.
 
-### Общий атлас для нескольких частей
+### Share an atlas across multiple parts
 
-На новом холсте `texture` можно разместить от 1 до 64 PNG в `layers`. В каждом объекте укажи `source`, `x` и `y`. Весь PNG должен помещаться в границы. Следующий слой заменяет пиксели вместе с альфой, затем применяются `operations`. Суммарный предел составляет 16 777 216 входных пикселей. При сборке модели сдвигай координаты UV каждой части на соответствующее смещение в атласе.
+On a new `texture` canvas, place 1–64 PNGs in `layers`. Each entry needs `source`, `x` and `y`. The entire PNG must fit. Each successive layer replaces pixels including alpha, then the server applies `operations`. The total input limit is 16,777,216 pixels. When assembling the model, shift each part’s UV coordinates by its atlas offset.
 
 ```sh
 ./bin/blockbench_mcp --workspace workspace call texture '{"width":64,"height":32,"layers":[{"source":"copper_orbit/native/texture.png","x":0,"y":0},{"source":"copper_orbit/native/texture.png","x":32,"y":0}],"out":"pair.png","preview":false}'
 ```
 
-## Синхронизация и проверка анимаций
+## Synchronize and check animations
 
-Команда `animation_sync` совмещает два движения разной длины в одном клипе GeckoLib. Для проверки возьми встроенный пример `copper_orbit` и создай щит с периодом восемь секунд. У движений должны быть разные кости или разные каналы одной кости.
+`animation_sync` merges two motions of different lengths into one GeckoLib clip. Try the included `copper_orbit` example with a shield that rotates once every eight seconds. The motions must use different bones or different channels of the same bone.
 
 ```sh
 python3 scripts/effects/geodesic_shell.py '{"radius":12,"spin_period":8,"spin_tilt":27,"out":"orbit_shell"}'
@@ -640,13 +640,13 @@ python3 scripts/effects/geodesic_shell.py '{"radius":12,"spin_period":8,"spin_ti
 ./bin/blockbench_mcp --workspace workspace call animation_check '{"source":"combined.animation.json","animation":"orbit","limit":8}'
 ```
 
-В результате получится клип `orbit` на восемь секунд. За это время кость `inner` обернётся дважды, щит один раз. Для воспроизведения у модели должны быть кости обоих клипов. Геометрию команда не объединяет. Более длинный период должен быть кратным короткому. Сервер повторяет короткую дорожку и продолжает счёт оборотов, не вставляя дубликаты ключей в месте соединения. Для синхронизации нужны зацикленные клипы с числовыми ключами положения, углов или масштаба, включая начало и конец каждого канала.
+The resulting `orbit` clip lasts eight seconds. The `inner` bone turns twice and the shield once. For playback, the model must contain the bones from both clips. The command leaves geometry separate. The longer period must be a multiple of the shorter one. The server repeats the shorter track and continues counting turns without duplicate keys at the join. Use looping clips with numeric position, rotation or scale keys, including both endpoints of each channel.
 
-Проверка `animation_check` работает и с отдельным клипом. В отчёте `ok` показывает результат, `issue_count` даёт общее число проблем, а `issues` перечисляет примеры с указанием кости и канала. Проверяются времена, диапазон и совпадение поз на стыке с учётом полных оборотов. Предел `limit` от 1 до 100 относится только к числу примеров. Выражения MoLang не исполняются.
+`animation_check` also works on a standalone clip. The report gives the result in `ok`, the total number of problems in `issue_count` and examples by bone and channel in `issues`. It checks timing, range and matching poses at the loop boundary, accounting for complete turns. `limit` (1–100) affects example counts only. The checker does not evaluate MoLang expressions.
 
-## Проверка модели и запись с движущейся камерой
+## Check a model and record with a moving camera
 
-Пример использует папку `orbit_shell` из предыдущего раздела. Включи плагин в Blockbench и установи FFmpeg. Сначала `model_check` проверит связи костей, имена в клипе, размеры карт и UV без открытия вкладки. Затем `pose_probe` измерит радиус щита в пяти позах, включая стык. В ролик попадут 200 кадров за восемь секунд.
+This example uses `orbit_shell` from the previous section. Enable the Blockbench plugin and install FFmpeg. First, `model_check` verifies bone relationships, clip targets, map dimensions and UVs without opening a tab. Then `pose_probe` measures the shield radius in five poses, including the loop boundary. The video contains 200 frames over eight seconds.
 
 ```python
 from math import cos, tau
@@ -671,17 +671,17 @@ with Blockbench() as bb:
             out="orbit_video", fps=25, preview=False)
 ```
 
-У `pose_probe` поле `target` принимает имя или UUID. Центр куба соответствует `offset=[0, 0, 0]`, середина его верхней грани — `[0, 0.5, 0]`. По каждой локальной оси разрешено смещение от −0,5 до 0,5 длины ребра. У групп доступен центр вращения. В плагине 0.12.0 измеряются только выбранные элементы. В версии 0.9.0 проверено измерение кубов через страницы `scene`. Для такого режима в сцене нужен хотя бы один видимый куб. Для центра группы с прежним плагином можно использовать известную фиксированную точку, если она неподвижна.
+In `pose_probe`, `target` accepts a name or UUID. Use `offset=[0, 0, 0]` for the cube center or `[0, 0.5, 0]` for the center of its top face. Each local axis accepts −0.5 to 0.5 times the edge length. For groups, use the pivot. Plugin 0.12.0 measures only the requested elements. Cube measurements via paginated `scene` responses were tested with 0.9.0. That mode requires at least one visible cube. For a stationary group pivot on an older plugin, use its known fixed position.
 
-Пары содержат индексы с нуля, ожидаемое расстояние и допуск. Без `distance` проверяется совпадение точек. В отчёте каждой пары есть `min`, `max`, `max_error`, `worst_time` и `ok`. При `samples=False` возвращаются только итоги. Измеряется до 256 точек и 512 пар в 960 отметках времени. Произведение количества точек на количество отметок не должно превышать 65 536.
+Each pair contains zero-based indices, an expected distance and a tolerance. Omit `distance` to check for coincidence. Pair reports include `min`, `max`, `max_error`, `worst_time` and `ok`. Set `samples=False` for summaries only. Limits are 256 points, 512 pairs and 960 timestamps. The number of points multiplied by the number of timestamps must not exceed 65,536.
 
-`render_frames` сохраняет до 1920 PNG за вызов. Сторона кадра от 64 до 1536 пикселей, суммарная площадь до 1440 миллионов пикселей. Для неподвижной камеры опусти `camera_path`. Иначе передай один объект на каждую отметку `times`. Поля `yaw`, `pitch`, `center`, `span` и `distance` заменяют общие настройки только для своего кадра. Обе команды восстанавливают режим и положение на шкале времени. В Blockbench 5.1.3 шкала ограничена интервалом 0–1000 секунд, поэтому запросы за этой границей отклоняются.
+`render_frames` saves up to 1,920 PNGs per call at 64–1536 pixels per side and up to 1.44 billion pixels total. Omit `camera_path` for a fixed camera. Otherwise, supply one object per entry in `times`. The `yaw`, `pitch`, `center`, `span` and `distance` fields override global settings for that frame only. Both tools restore the mode and timeline position. Blockbench 5.1.3 limits the timeline to 0–1000 seconds, so requests outside that interval fail.
 
-В плагине 0.12.0 `bb.live("scene", detail="summary")` показывает `mode` и состояние `timeline` в режиме Animate. В него входят UUID основного и активных клипов, текущее время, признак воспроизведения, UUID выбранной дорожки и количество выделенных ключей. При завершении съёмки плагин восстанавливает выделение дорожки и ключей, даже если для проверки переключался на другую анимацию.
+In plugin 0.12.0, `bb.live("scene", detail="summary")` reports `mode` and, in Animate mode, the `timeline` state. This includes the main and active clip UUIDs, current time, playback state, selected track UUID and selected key count. After capture, the plugin restores track and key selections even if it switched animations during the check.
 
-### Как продолжить съёмку
+### Resume a capture
 
-После первого кадра появляются `capture.json` и контрольные суммы. Если связь оборвалась, оставь ту же вкладку активной, сохрани ревизию и повтори запрос с `resume=True`. Из нового процесса исходные параметры можно получить из собственной папки съёмки.
+After the first frame, the server writes `capture.json` and checksums. If the connection drops, keep the same tab active and the revision unchanged, then retry with `resume=True`. A new process can read the original settings from the capture directory.
 
 ```python
 import json
@@ -694,22 +694,22 @@ with Blockbench() as bb:
     print(capture["captured"], capture["reused"])
 ```
 
-Сервер сверяет проект, настройки, траекторию и контрольные суммы, затем доснимает пропущенные кадры. Если исходный проект переоткрыт или содержимое серии изменилось, выбери новую папку. После сбоя кодирования готовый список `frames` можно снова передать в `encode_animation` с новым `out`.
+The server verifies the project, settings, camera path and checksums before capturing missing frames. Choose a new directory if you reopened the original project or changed the sequence files. After an encoding failure, pass the existing `frames` list to `encode_animation` again with a new `out`.
 
-### Копии для редактора
+### Prepare copies for the editor
 
 ```sh
 ./bin/blockbench_mcp --workspace workspace call animation_reduce '{"source":"orbit_shell/model.animation.json","animation":"shield_spin","rotation":0.05,"preserve":["shield_rotor"],"out":"preview.animation.json"}'
 ./bin/blockbench_mcp --workspace workspace call project_copy '{"source":"copper_orbit/project/model.bbmodel","out":"half_orbit.bbmodel","name":"half_orbit","scale":0.5,"visible_box":[2,2,0.25]}'
 ```
 
-Команда `animation_reduce` убирает промежуточные ключи из копии выбранного клипа GeckoLib. Укажи хотя бы один предел ошибки по локальной оси. Для `position` это единицы модели, для `rotation` градусы, для `scale` коэффициент масштаба. `preserve` сохраняет все ключи перечисленных костей. Нелинейные каналы, выражения, остальные клипы и каналы без указанного допуска остаются в файле. Для углов сервер сохраняет повороты в обратную сторону и не объединяет ключи в новый шаг на 180° или больше. Сверяй важные соединения через `pose_probe`, поскольку вращение родителя может усилить малое локальное отклонение.
+`animation_reduce` removes intermediate keys from a copy of the selected GeckoLib clip. Specify at least one local axis error threshold. Use model units for `position`, degrees for `rotation` and a scale factor for `scale`. `preserve` keeps all keys on the listed bones. Nonlinear channels, expressions, other clips and channels without a tolerance stay intact. The server preserves rotation reversals and avoids merging keys into a new step of 180° or more. Check important joints with `pose_probe` because parent rotation can amplify small local deviations.
 
-`project_copy` сохраняет новый кубический BBModel. Коэффициент `scale` от 0,001 до 128 применяется к размерам, опорным точкам, перемещениям и их управляющим точкам. UV, углы и длительность остаются прежними. Для масштабирования нужны развёртки по граням и числовые смещения. Поле `texture` заменяет один встроенный атлас однослойным PNG того же размера. Укажи `auto_open=true`, чтобы открыть готовую копию.
+`project_copy` saves a new cube-based BBModel. `scale` (0.001–128) applies to dimensions, pivots, translations and their control points. UVs, angles and duration stay unchanged. Scaling requires per-face UVs and numeric translations. Use `texture` to replace one embedded atlas with a single-layer PNG of identical dimensions. Set `auto_open=true` to open the copy.
 
-## GIF и MP4 из игровых кадров
+## Create GIFs and MP4s from game captures
 
-Для прямоугольных кадров из игры есть `encode_animation`. Понадобятся FFmpeg и одинаковые по размеру PNG в рабочей папке. Открывать Blockbench не требуется. Например, для 192 кадров с именами от `frames/000.png` до `frames/191.png` получится 7,68 секунды при 25 кадрах в секунду.
+Use `encode_animation` for rectangular game frames. You need FFmpeg and equally sized PNGs in the workspace. Blockbench can stay closed. For example, 192 frames named `frames/000.png` through `frames/191.png` produce 7.68 seconds of footage at 25 fps.
 
 ```python
 from scripts.blockbench import Blockbench
@@ -721,72 +721,72 @@ with Blockbench() as bb:
     print(result["capture"])
 ```
 
-Файлы идут в порядке списка. Передай `width=640` для пропорционального уменьшения или опусти параметр для сохранения исходного разрешения. У MP4 обе стороны должны быть чётными. Прозрачные области заполняются цветом `background` в формате RRGGBB. Частота от 1 до 50 кадров в секунду. GIF повторяется бесконечно. Для ровного стыка не дублируй первый кадр в конце.
+Files follow list order. Pass `width=640` to downscale proportionally or omit it for the original resolution. MP4 requires even dimensions on both axes. Transparent areas use the RRGGBB `background` color. Choose 1–50 fps. GIFs loop indefinitely. For a smooth loop, avoid duplicating the first frame at the end.
 
-| Формат `encode_animation` | Кадров за вызов | Всего пикселей до уменьшения |
+| `encode_animation` format | Frames per call | Total pixels before downscaling |
 | --- | ---: | ---: |
-| `mp4` | 1–1920 | 1440 млн |
-| `gif` или `both` | 1–960 | 320 млн |
+| `mp4` | 1–1920 | 1.44 billion |
+| `gif` or `both` | 1–960 | 320 million |
 
-Для MP4 свыше 480 кадров или 320 миллионов исходных пикселей сервер ограничивает битрейт по длительности и проверяет, что результат помещается в 32 МиБ. Расчётный предел виден в `capture.mp4_maxrate_kbps`. Ограничения захвата через `render_animation` описаны отдельно.
+For MP4s exceeding 480 frames or 320 million source pixels, the server caps bitrate based on duration and verifies that the output fits within 32 MiB. See `capture.mp4_maxrate_kbps` for the calculated cap. The [capture limits for `render_animation`](#rotate-a-tesseract-and-record-a-clip) are separate.
 
-## Все инструменты
+## Tool reference
 
-| Имя | Действие |
+| Tool | Description |
 | --- | --- |
-| `status` | Показывает окна, версии, рабочую папку, автооткрытие и доступность конвертера. |
-| `plugin_list` | Ищет расширения в каталоге или показывает установленные плагины. |
-| `plugin_info` | Показывает карточку, зависимости и совместимость по ID. |
-| `plugin_download` | Сохраняет JS и метаданные в отдельную папку без установки. |
-| `mesh_build` | Собирает редактируемый проект Free из вершин, граней и PNG. |
-| `mesh_check` | Проверяет геометрию сетки в исходной позе. |
-| `mesh_render` | Рисует сетки и кубы из BBModel, сохраняет кадры и видео. |
-| `mesh_export` | Экспортирует статическую модель в OBJ и MTL с текстурами и опциональными ресурсами NeoForge. |
-| `model_check` | Проверяет геометрию GeckoLib, связи костей, цели клипов и карты перед открытием. |
-| `model_diff` | Сравнивает две версии одного формата, находит изменения костей, кубов, UV, ключей и PNG. |
-| `model_snapshot` | Создаёт и проверяет снимок модели с ресурсами, восстанавливает его в новую папку. |
-| `collision_check` | Проверяет пересечения, малые зазоры и риск мерцания сонаправленных граней. |
-| `collision_shape` | Переводит кубы, замкнутые сетки и капсулы в битовую сетку для коллизий. |
-| `motion_check` | Измеряет расстояния, скачки и замыкание движения по выбранным позам. |
-| `model_read` | Читает Java JSON, геометрию, анимации и BBModel. С `resolve_parent=true` загружает геометрию родителя для унаследованной модели Java. |
-| `model_save` | Сохраняет JSON в новый файл. У модели Java можно задать `parent` вместо массива `elements`. |
-| `pixel_convert` | Создаёт варианты PNG и отчёт с помощью встроенного или указанного при запуске конвертера. |
-| `project_copy` | Масштабирует проект с ключами перемещения и заменяет встроенный атлас. |
-| `project_open` | Создаёт вкладку или открывает копию модели, текстуру и клипы. |
-| `scene` | Перечисляет элементы, UUID и ревизию. Для UV укажи `detail=full`, для фактической позы добавь `pose=true`. |
-| `edit` | Добавляет и изменяет кубы, группы, повороты, родительские связи, клипы и UV. |
-| `texture` | Читает и рисует PNG, живой атлас или участок грани. |
-| `texture_audit` | Проверяет плотность, прозрачность, засветку и использование изменённых пикселей. |
-| `uv_pick` | Находит видимую грань и пиксель атласа по координатам на снимке render_offline. |
-| `uv_check` | Измеряет растяжение, ошибки границ, нулевую площадь и расхождения краёв. |
-| `uv_preview` | Показывает стыки и направление текстуры на кубах одной кости без запуска редактора. |
-| `uv_pack` | Создаёт независимую развёртку и PNG с одинаковой плотностью. |
-| `pose_probe` | Измеряет мировые точки и расстояния на выбранных отметках клипа. |
-| `render` | Возвращает кадр без сетки и служебных элементов. Поддерживает перспективу. |
-| `render_offline` | Рисует модель и записывает анимацию с камерой, прозрачностью и свечением без запуска редактора. |
-| `render_frames` | Снимает PNG с общей или подвижной камерой и продолжает прерванную серию. |
-| `render_animation` | Снимает клипы с общей камерой в GIF или MP4. |
-| `animation_check` | Проверяет ключи и совпадение начальной и конечной позы клипа GeckoLib. |
-| `animation_reduce` | Убирает из копии клипа избыточные линейные ключи в пределах заданной ошибки. |
-| `animation_sync` | Совмещает два движения с кратными периодами в одном зацикленном клипе. |
-| `encode_animation` | Собирает готовые PNG в GIF или MP4 с сохранением пропорций кадра. |
-| `playback` | Управляет клипом через `seek`, `play`, `pause` и `stop`. Время в секундах. |
-| `history` | Выполняет `undo` или `redo` при совпадении ревизии. |
-| `export` | Записывает новую папку в формате `native` или `bbmodel`. |
+| `status` | List windows, versions, workspace, automatic opening settings and converter availability. |
+| `plugin_list` | Search the catalog or list installed plugins. |
+| `plugin_info` | Look up plugin details, dependencies and compatibility by ID. |
+| `plugin_download` | Save JavaScript and metadata in a separate directory without installing the plugin. |
+| `mesh_build` | Build an editable Free project from vertices, faces and a PNG. |
+| `mesh_check` | Check mesh geometry in the rest pose. |
+| `mesh_render` | Render BBModel meshes and cubes to stills and videos. |
+| `mesh_export` | Export a static model as OBJ and MTL with textures and optional NeoForge assets. |
+| `model_check` | Check GeckoLib geometry, bone relationships, clip targets and maps before opening. |
+| `model_diff` | Compare two files of the same format for changes to bones, cubes, UVs, keys and PNGs. |
+| `model_snapshot` | Create and verify a snapshot of a model and its assets or restore it to a new directory. |
+| `collision_check` | Check for intersections, small gaps and potential z-fighting between faces pointing in the same direction. |
+| `collision_shape` | Convert cubes, closed meshes and capsules to a collision bit grid. |
+| `motion_check` | Measure distances, jumps and loop closure across selected poses. |
+| `model_read` | Read Java JSON, geometry, animations and BBModel files. Use `resolve_parent=true` to load inherited Java geometry. |
+| `model_save` | Save JSON to a new file. Java models can use `parent` instead of an `elements` array. |
+| `pixel_convert` | Generate PNG variants and a report using the bundled converter or a launch-time override. |
+| `project_copy` | Scale a project including translation keys and replace the embedded atlas. |
+| `project_open` | Create a tab or open a model copy with a texture and clips. |
+| `scene` | List elements, UUIDs and the revision. Use `detail=full` for UVs and `pose=true` for the current pose. |
+| `edit` | Add or modify cubes, groups, rotations, parent relationships, clips and UVs. |
+| `texture` | Read or paint a PNG, a live atlas or a face region. |
+| `texture_audit` | Check density, transparency, clipping and usage of changed pixels. |
+| `uv_pick` | Identify a visible face and atlas pixel from coordinates in a `render_offline` image. |
+| `uv_check` | Check stretching, out-of-bounds UVs, zero area and mismatched edges. |
+| `uv_preview` | Preview seams and texture orientation on one bone’s cubes without opening the editor. |
+| `uv_pack` | Generate a separate UV layout and PNG with uniform pixel density. |
+| `pose_probe` | Measure world positions and distances at selected clip times. |
+| `render` | Capture a clean frame without the grid or editor overlays. Supports perspective. |
+| `render_offline` | Render models and record animations offline with camera controls, transparency and glow. |
+| `render_frames` | Capture PNGs with a fixed or moving camera and resume interrupted sequences. |
+| `render_animation` | Record clips as GIF or MP4 with consistent camera settings. |
+| `animation_check` | Check GeckoLib keys and compare the first and last poses. |
+| `animation_reduce` | Remove redundant linear keys from a clip copy within a specified error threshold. |
+| `animation_sync` | Combine two motions into one looping clip when one period is a multiple of the other. |
+| `encode_animation` | Encode existing PNGs as GIF or MP4 while preserving the aspect ratio. |
+| `playback` | Control a clip with `seek`, `play`, `pause` and `stop`. Times are in seconds. |
+| `history` | Apply `undo` or `redo` if the revision matches. |
+| `export` | Write a new directory in `native` or `bbmodel` format. |
 
-Для просмотра схем выполни `./bin/blockbench_mcp tools`. В режиме CLI можно передать JSON аргументом или на stdin после `call ИМЯ`. Вызов по MCP отдаёт изображение отдельным блоком. Python и CLI возвращают его в `png_base64`. Изменения в редакторе адресуются активной вкладке через `project`. Передавай также `revision` из последнего успешного чтения. Отмена затрагивает последний шаг общей истории этой вкладки.
+Run `./bin/blockbench_mcp tools` to inspect schemas. The CLI accepts JSON as an argument or on stdin after `call NAME`. MCP returns images as separate content blocks. Python and the CLI return them in `png_base64`. Target the active editor tab with `project` and pass the `revision` from the last successful read. Undo affects the latest step in that tab’s shared history.
 
-## Ограничения и файлы
+## File handling and limits
 
-- Сервер пишет только по относительным путям в выбранной рабочей папке. Обычная запись и экспорт отказываются перезаписывать файлы и каталоги. Для работы с модом складывай копии в `workspace`. Java-экспорт сохраняет ссылки на игровые ресурсы. Имя `texture.png` в комплекте нужно сопоставить с этими ссылками при переносе в мод.
-- Один атлас и кубическая геометрия для игрового экспорта и проверки UV. Свободный формат сохраняется как BBModel. Координаты операций `edit` заданы в системе Blockbench. У импортируемого BBModel текстуры должны быть встроенными PNG. Индивидуальные пути к внешним ресурсам, история и референсы в копию проекта не переносятся.
-- Входной файл или сообщение до 32 МиБ. Статический PNG до 2048 × 2048. В одном пакете до 2048 операций геометрии или до 8192 операций рисования. Рендер квадратный, от 64 до 1536 пикселей.
-- Плагин доступен локальным процессам с правами текущего пользователя. При необходимости отключай его в меню инструментов. Используй доверенные проекты и сценарии. Код Python работает с обычными правами запускающего пользователя.
-- При `connected=false` проверь загрузку плагина, выданные разрешения и меню подключения. Автопоиск проверяет `~/.var/app/net.blockbench.Blockbench/config/Blockbench/bb_mcp` и `$XDG_CONFIG_HOME/Blockbench/bb_mcp` с резервным `~/.config`. Для нестандартного профиля передай `--socket`. При `converter=false` проверь явно заданный путь к скрипту или убери его. Поле `converter` показывает наличие скрипта. Доступность Python и Pillow проверяется при конвертации.
+- The server writes only to relative paths within the selected workspace. Normal saves and exports refuse to overwrite files or directories. When working on a mod, place copies in `workspace`. Java exports retain game asset references. Map the bundled `texture.png` to those references when copying assets into the mod.
+- Game exports and UV checks use cube geometry and one atlas. Free projects are saved as BBModel. `edit` uses Blockbench coordinates. Imported BBModel textures must be embedded PNGs. External asset paths, history and reference images do not transfer to the project copy.
+- Each input file or message can be up to 32 MiB. Static PNGs can be up to 2048 × 2048. A batch supports up to 2,048 geometry operations or 8,192 paint operations. Renders are square, 64–1536 pixels per side.
+- Local processes running as the current user can access the plugin. Disconnect it from the Tools menu when necessary. Use trusted projects and scripts. Python runs with the permissions of the user who starts it.
+- If `connected=false`, check plugin loading, permissions and the connection menu. Automatic discovery checks `~/.var/app/net.blockbench.Blockbench/config/Blockbench/bb_mcp` and `$XDG_CONFIG_HOME/Blockbench/bb_mcp`, falling back to `~/.config`. Use `--socket` for a custom profile. If `converter=false`, check or remove the explicit script path. `converter` reports script availability. Python and Pillow are checked at conversion time.
 
-## Проверки
+## Tests
 
-После сборки можно запустить тесты без редактора. Зависимости зафиксированы в Cargo.lock. При наличии локального кеша для Cargo можно добавить `--offline`.
+After building, run the offline tests. `Cargo.lock` pins dependencies. With a local Cargo cache, you can add `--offline`.
 
 ```sh
 cargo fmt --all --check
@@ -796,6 +796,6 @@ cargo build --release --locked --example effects
 BB_BIN="$PWD/bin/blockbench_mcp" python3 -B -m unittest discover -s tests -p 'test_*.py'
 ```
 
-При наличии Pillow тесты по умолчанию запускают встроенный конвертер. Для проверки внешнего варианта задай `BB_CONVERTER="$PWD/scripts/pixel_art_converter_v4.py"`. Сценарий `BB_SOCKET=/полный/путь/к/окну.sock python3 -B tests/live.py` предназначен для отдельного тестового экземпляра Blockbench с включёнными Blockbench MCP и GeckoLib Animation Utils. Он открывает несколько вкладок и проверяет пакетные изменения, отмену, ориентацию текстур, рендер, анимации, траектории проекции, совмещение клипов, повторный импорт, контроль расстояний, съёмку с движущейся камерой и продолжение серии. Для записи видео установи FFmpeg с libx264. Результаты проверялись в редакторе. Отображение внутри Minecraft зависит также от рендера мода.
+With Pillow installed, the tests use the bundled converter by default. Set `BB_CONVERTER="$PWD/scripts/pixel_art_converter_v4.py"` to test an external version. Run `BB_SOCKET=/absolute/path/to/window.sock python3 -B tests/live.py` against a dedicated Blockbench test instance with Blockbench MCP and GeckoLib Animation Utils enabled. The script opens several tabs and tests batch edits, undo, texture orientation, rendering, animations, projection paths, combined clips, reimport, distance checks, moving camera captures and resuming sequences. Video recording requires FFmpeg with libx264. Results were verified in the editor. In-game appearance also depends on your mod’s renderer.
 
-Внешние материалы по интерфейсам — [плагины Blockbench](https://blockbench.net/wiki/docs/plugin/), [инициализация MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [версии и совместимость MCP](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) и [исполнение сценариев поверх MCP](https://www.anthropic.com/research/code-execution-with-mcp).
+For more information, see [Blockbench plugins](https://blockbench.net/wiki/docs/plugin/), [MCP initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [MCP versioning and compatibility](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) and [code execution with MCP](https://www.anthropic.com/research/code-execution-with-mcp).

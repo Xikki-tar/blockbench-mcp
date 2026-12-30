@@ -1,6 +1,6 @@
 # Blockbench MCP
 
-[Русская документация](guide.md) · [Blockbench plugin](../plugin/blockbench_mcp.js) · [Python example](../scripts/examples/copper_orbit.py)
+[Full guide](guide.md) · [Blockbench plugin](../plugin/blockbench_mcp.js) · [Python example](../scripts/examples/copper_orbit.py)
 
 Build and animate cube models, paint textures and inspect UVs from an MCP client, a Python script or the command line. The Rust server uses stdio for MCP and a local Unix socket for Blockbench Desktop. File tools work with the editor closed.
 
@@ -50,7 +50,7 @@ python3 scripts/examples/offline.py orbit_inspection --movie
 
 Omit `--movie` to skip FFmpeg. The example saves a checked snapshot, renders a frame, finds the copper rivet at pixel `[222,155]`, adds a highlight to a new atlas and reports which faces use the changed pixel. It also checks for collisions and measures the animation loop.
 
-To compare unpainted shapes, add `clay="c9cbd6"` to a render request. Cubes without faces and visible Java or BBModel sides without a material use that colour. Assigned surfaces still use their atlas. Hidden sides stay hidden. The renderer adds soft contact shadows based on visible depth to shaded clay surfaces. A clay hit in `uv_pick` reports `kind="clay"` and the surface position without a texel or swatch. See the [two-cube example](guide.md#как-показать-модель-до-покраски).
+To compare unpainted shapes, add `clay="c9cbd6"` to a render request. Cubes without faces and visible Java or BBModel sides without a material use that colour. Assigned surfaces still use their atlas. Hidden sides stay hidden. The renderer adds soft contact shadows based on visible depth to shaded clay surfaces. A clay hit in `uv_pick` reports `kind="clay"` and the surface position without a texel or swatch. See the [two-cube example](guide.md#preview-an-unpainted-model).
 
 | First render | Selected texel | New atlas |
 | :---: | :---: | :---: |

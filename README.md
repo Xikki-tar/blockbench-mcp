@@ -6,9 +6,9 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
-  <a href="docs/quick_start.md">Usage guide</a> ·
-  <a href="docs/guide.md#все-инструменты">Tool reference (Russian)</a> ·
-  <a href="docs/guide.md" lang="ru">Русская документация</a>
+  <a href="docs/quick_start.md">Examples</a> ·
+  <a href="docs/guide.md#tool-reference">Tool reference</a> ·
+  <a href="docs/guide.md">Full guide</a>
 </p>
 
 <p align="center">
@@ -17,8 +17,8 @@
 
 <p align="center">
   <strong>Glowing tesseract</strong><br>
-  <a href="docs/quick_start.md#run-the-offline-example">Geometry and rotation</a> ·
-  <a href="docs/quick_start.md#add-glow-to-the-model">Glow and GIF capture</a>
+  <a href="docs/guide.md#rotate-a-tesseract-and-record-a-clip">Geometry and rotation</a> ·
+  <a href="docs/guide.md#add-glow-to-a-model">Glow and GIF capture</a>
 </p>
 
 Blockbench MCP lets you control the active scene in Blockbench from an MCP client. You can create and move parts, paint directly on faces, edit keyframes, and record animations.
